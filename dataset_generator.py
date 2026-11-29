@@ -60,7 +60,10 @@ def generate_instance(output_folder="generated_dataset", num_teams=8, num_venues
               "num_matches": len(matches), "num_rounds": num_teams - 1,
               "calendar_span_days": num_days,
               "minimum_rest_hours": minimum_rest_hours,
-              "match_duration_minutes": match_duration_minutes}
+              "match_duration_minutes": match_duration_minutes,
+              "rounds_fixed": True,
+              "preference_evaluation": "per_team_match",
+              "timezone": None}
     with open(folder / "config.json", "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
 

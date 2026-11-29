@@ -1,0 +1,13 @@
+.runtime/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+experiment_results.csv
+outputs/greedy_baseline_generated_*_teams.csv
+python-*-amd64.exe
+python-*-embed-amd64.zip
+python-install*.log
