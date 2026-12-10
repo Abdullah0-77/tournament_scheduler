@@ -66,6 +66,7 @@ def main():
     ap.add_argument("--strategy", choices=["first", "best"], default="first")
     ap.add_argument("--compare-strategies", action="store_true")
     ap.add_argument("--ls-max-evals", type=int, default=150)
+    ap.add_argument("--ls-patience", type=int, default=60)
     ap.add_argument("--ls-evals-per-generation", type=int, default=600)
     ap.add_argument("--population-size", type=int, default=None)
     ap.add_argument("--max-generations", type=int, default=None)
@@ -75,7 +76,7 @@ def main():
     args = ap.parse_args()
 
     base = {"ls_max_evals": args.ls_max_evals,
-            "ls_evals_per_generation": args.ls_evals_per_generation,
+            "ls_patience": args.ls_patience,
             "verbose": not args.quiet}
     if args.population_size:
         base["population_size"] = args.population_size

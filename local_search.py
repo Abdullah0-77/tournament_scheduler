@@ -4,17 +4,17 @@ Local search for the Memetic Algorithm (MA).
 This module is the "meme" part of the MA.  It is built on top of the work of
 the rest of the team and does NOT duplicate it:
 
-  * scoring  -> ``genetic_algorithm.evaluate`` (wraps Maged's official
+  * scoring  -> ``genetic_algorithm.evaluate`` (wraps  official
                 ``scheduling.fitness``: F = 100*H + S)
   * ordering -> ``Individual.__lt__`` (invalid < infeasible < feasible, then
                 lower fitness wins) - so a move that lowers H is accepted
                 even when the schedule is still infeasible.
-  * gene     -> Abdullah's gene dict:
+  * gene     ->  gene dict:
                 {match_id, team_a, team_b, round, date, slot_id, venue_id}
-  * dates    -> Eyad's ``_get_round_dates`` (respects FIXED_ROUNDS /
+  * dates    ->  GA's ``_get_round_dates`` (respects FIXED_ROUNDS /
                 round_dates_fixed).
 
-Neighbourhood operators (the three in the project plan):
+Neighborhood operators (the three in the project plan):
   1. reassign_resource  - new slot/venue (optionally date) for ONE match
   2. swap_within_round  - swap slot/venue (or date/slot/venue) of two matches
                           that belong to the SAME round
@@ -45,8 +45,8 @@ class LSConfig:
     strategy: str = "first"          # "first" or "best" improvement
     max_evals: int = 150             # evaluation budget per LS call
     patience: int = 60               # first-improvement: stop after N failures in a row
-    best_sample_size: int = 25       # best-improvement: neighbours sampled per step
-    # operator probabilities (normalised internally)
+    best_sample_size: int = 25       # best-improvement: neighbors sampled per step
+    # operator probabilities (normalized internally)
     p_reassign: float = 0.60
     p_swap_within_round: float = 0.30
     p_swap_rounds: float = 0.10
@@ -64,7 +64,7 @@ class LSStats:
     calls: int = 0
     evaluations: int = 0
     improvements: int = 0
-    converged: bool = False          # stopped because no improving neighbour was found
+    converged: bool = False          # stopped because no improving neighbor was found
     start_fitness: float = float("inf")
     end_fitness: float = float("inf")
 
@@ -125,7 +125,7 @@ def _rounds_index(chrom: Chromosome) -> Dict[Any, List[int]]:
 
 
 
-# Neighbourhood operators.  Each returns a NEW chromosome, or None when it
+# Neighborhood operators.  Each returns a NEW chromosome, or None when it
 # could not build a sensible move (the original is never modified).
 
 
