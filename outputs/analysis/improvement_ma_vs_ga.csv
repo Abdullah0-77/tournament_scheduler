@@ -1,0 +1,4 @@
+instance,GA fitness,MA fitness,MA better by (%),MA / GA time (x),MA / GA evaluations (x)
+8_teams,0.3121,0.2791,10.6,4.4,6.5
+12_teams,0.4997,0.2808,43.8,7.0,10.4
+18_teams,0.3621,0.2634,27.3,7.0,10.8

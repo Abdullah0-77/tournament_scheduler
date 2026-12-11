@@ -1,0 +1,4 @@
+instance,MA (patience=60) vs GA (%),MA (tuned) vs GA (%)
+8_teams,10.6,10.6
+12_teams,40.2,43.8
+18_teams,20.7,27.3

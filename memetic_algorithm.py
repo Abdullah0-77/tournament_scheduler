@@ -68,8 +68,9 @@ class MAConfig(GAConfig):
     """GA hyper-parameters (inherited) + local-search hyper-parameters."""
 
     ls_strategy: str = "first"            # "first" or "best" improvement
-    ls_max_evals: int = 150               # evaluation budget per individual
-    ls_patience: int = 60                 # first improvement: consecutive failures to stop
+    ls_max_evals: int = 300               # evaluation budget per individual
+    ls_patience: int = 1_000_000          # effectively "never give up early"        # evaluation budget per individual
+                 # first improvement: consecutive failures to stop
     ls_best_sample_size: int = 25         # best improvement: neighbours per step
     ls_evals_per_generation: int = 600    # global LS budget per generation
     ls_top_infeasible: int = 5            # how many infeasible individuals get LS

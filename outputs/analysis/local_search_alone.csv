@@ -1,0 +1,4 @@
+instance,Greedy fitness,LS only fitness,LS improves Greedy by (%),S1 greedy -> LS,S2 greedy -> LS,S3 greedy -> LS,mean evaluations,mean time (s)
+8_teams,0.525,0.2789,46.9,0.000 -> 0.054,1.000 -> 0.167,0.750 -> 0.690,49353,19.4
+12_teams,0.55,0.2802,49.1,0.000 -> 0.062,1.000 -> 0.098,0.833 -> 0.753,98991,72.5
+18_teams,0.3621,0.2655,26.7,0.043 -> 0.047,0.417 -> 0.087,0.733 -> 0.735,53981,179.3
