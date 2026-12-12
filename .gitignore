@@ -1,0 +1,54 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.Python
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# IDEs and editors
+.idea/
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Checkpoints and generated runtime data
+checkpoints/
+.runtime/
+
+# Database and backup files
+*.bak
+*.db
+*.sqlite
+*.sqlite3
+
+# Existing backend generated files
+experiment_results.csv
+outputs/greedy_baseline_generated_*_teams.csv
+python-*-amd64.exe
+python-*-embed-amd64.zip
+python-install*.log
