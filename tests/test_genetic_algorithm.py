@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import copy
 import math
+import random
+from dataclasses import replace
+from datetime import date, time
 from pathlib import Path
 
 import pytest
 
+import genetic_algorithm as ga_module
 from dataset_generator import generate_instance
 from data_loader import load_dataset
-from problem_model import build_problem
+from problem_model import build_problem, create_match_dictionary
 from scheduling import fitness as official_fitness, load_instance, validate
 
 from genetic_algorithm import (
@@ -63,6 +67,40 @@ def small_instance_8(tmp_path):
     instance = load_instance(str(folder))
     problem = build_problem(data)
     return problem, instance, str(folder)
+
+
+def _feasible_round_schedule(problem):
+    """Build a simple official-valid schedule with rounds two days apart."""
+    dates = problem["dates"]
+    slots = problem["slots"]
+    venues = problem["venues"]
+    by_round = {}
+    for match in problem["matches"]:
+        by_round.setdefault(int(match["round"]), []).append(match)
+
+    schedule = []
+    for round_id, matches in sorted(by_round.items()):
+        day = dates[(round_id - 1) * 2]
+        for index, match in enumerate(matches):
+            schedule.append(create_match_dictionary(
+                match, round_id, day, slots[0]["slot_id"],
+                venues[index % len(venues)]["venue_id"],
+            ))
+    return schedule
+
+
+def _one_and_a_half_hour_rest(instance):
+    """Use a 90-minute rest rule and a one-hour inter-slot gap."""
+    teams = {
+        team_id: replace(team, minimum_rest_hours=1.5)
+        for team_id, team in instance.teams.items()
+    }
+    slots = dict(instance.slots)
+    slot_ids = list(slots)
+    slots[slot_ids[1]] = replace(
+        slots[slot_ids[1]], start_time=time(10, 30)
+    )
+    return replace(instance, teams=teams, slots=slots)
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +313,610 @@ class TestRepair:
         repaired = repair(duplicated, problem, instance, round_dates)
         ids = [g["match_id"] for g in repaired]
         assert len(ids) == len(set(ids))
+
+
+# ---------------------------------------------------------------------------
+# 7b. Repair resolves hard-constraint violations (H1-H6)
+# ---------------------------------------------------------------------------
+
+class TestRepairHardConstraints:
+    """Repair must reach full scheduling feasibility (H1-H6 = 0), not merely a
+    structurally valid (deduplicated/completed) chromosome."""
+
+    def test_repair_reaches_official_feasibility_4teams(self, small_instance_4):
+        problem, instance, folder = small_instance_4
+        round_dates = _get_round_dates(problem, instance)
+        random.seed(2024)
+        broken = generate_random_individual(problem, round_dates, smart=False)
+        repaired = repair(broken, problem, instance, round_dates)
+        report = validate(repaired, instance)
+        assert report["feasible"] is True
+        assert report["H_total"] == 0
+        assert all(report[f"H{i}"] == 0 for i in range(1, 7))
+
+    def test_repair_reaches_official_feasibility_8teams(self, small_instance_8):
+        problem, instance, folder = small_instance_8
+        round_dates = _get_round_dates(problem, instance)
+        random.seed(2024)
+        broken = generate_random_individual(problem, round_dates, smart=False)
+        before = validate(broken, instance)
+        repaired = repair(broken, problem, instance, round_dates)
+        after = validate(repaired, instance)
+        assert after["feasible"] is True
+        assert after["H_total"] == 0
+        # Repair must never increase the number of hard violations.
+        assert after["H_total"] <= before["H_total"]
+
+    def test_repair_removes_minimum_rest_violations(self, small_instance_8):
+        problem, instance, folder = small_instance_8
+        round_dates = _get_round_dates(problem, instance)
+        random.seed(2024)
+        broken = generate_random_individual(problem, round_dates, smart=False)
+        before = validate(broken, instance)
+        if not before["H6"]:
+            pytest.skip("random chromosome had no H6 violation to repair")
+        repaired = repair(broken, problem, instance, round_dates)
+        after = validate(repaired, instance)
+        assert after["H6"] == 0
+        assert after["H6_shortfall_hours"] == 0
+
+    def test_repair_removes_team_clash_violations(self, small_instance_8):
+        problem, instance, folder = small_instance_8
+        round_dates = _get_round_dates(problem, instance)
+        random.seed(2024)
+        broken = generate_random_individual(problem, round_dates, smart=False)
+        before = validate(broken, instance)
+        if not before["H2"]:
+            pytest.skip("random chromosome had no H2 violation to repair")
+        repaired = repair(broken, problem, instance, round_dates)
+        assert validate(repaired, instance)["H2"] == 0
+
+    def test_repair_keeps_every_match_exactly_once(self, small_instance_8):
+        problem, instance, folder = small_instance_8
+        round_dates = _get_round_dates(problem, instance)
+        random.seed(2024)
+        broken = generate_random_individual(problem, round_dates, smart=False)
+        repaired = repair(broken, problem, instance, round_dates)
+        expected = sorted(m["match_id"] for m in problem["matches"])
+        assert sorted(g["match_id"] for g in repaired) == expected
+
+    def test_repair_is_idempotent(self, small_instance_8):
+        problem, instance, folder = small_instance_8
+        round_dates = _get_round_dates(problem, instance)
+        random.seed(2024)
+        broken = generate_random_individual(problem, round_dates, smart=False)
+        once = repair(broken, problem, instance, round_dates)
+        twice = repair(once, problem, instance, round_dates)
+        # Re-repairing a feasible chromosome must not reintroduce violations.
+        assert validate(once, instance)["feasible"] is True
+        assert validate(twice, instance)["H_total"] == 0
+
+    def test_repair_preserves_feasible_solution(self, small_instance_4):
+        problem, instance, folder = small_instance_4
+        round_dates = _get_round_dates(problem, instance)
+        greedy = generate_greedy_individual(problem)
+        if greedy is None or not validate(greedy, instance)["feasible"]:
+            pytest.skip("greedy baseline is not feasible on this instance")
+        repaired = repair(greedy, problem, instance, round_dates)
+        assert validate(repaired, instance)["feasible"] is True
+
+    def test_repair_respects_fixed_round_membership(self, small_instance_8):
+        problem, instance, folder = small_instance_8
+        if not instance.fixed_rounds:
+            pytest.skip("Instance does not have fixed rounds")
+        round_dates = _get_round_dates(problem, instance)
+        random.seed(2024)
+        broken = generate_random_individual(problem, round_dates, smart=False)
+        repaired = repair(broken, problem, instance, round_dates)
+        match_rounds = {m.match_id: m.round_id for m in instance.matches.values()}
+        for gene in repaired:
+            expected = match_rounds.get(gene["match_id"])
+            if expected is not None:
+                assert gene["round"] == expected
+
+
+class TestRepairGlobalConstraintRegressions:
+
+    def test_repair_stops_at_unavoidable_daily_limit_lower_bound(
+            self, small_instance_4, monkeypatch):
+        problem, base_instance, _ = small_instance_4
+        instance = replace(
+            base_instance,
+            teams={
+                team_id: replace(team, minimum_rest_hours=0.0)
+                for team_id, team in base_instance.teams.items()
+            },
+        )
+        dates = problem["dates"][:2]
+        round_dates = {
+            int(match["round"]): list(dates) for match in problem["matches"]
+        }
+        by_round = {}
+        for match in problem["matches"]:
+            by_round.setdefault(int(match["round"]), []).append(match)
+
+        schedule = []
+        for round_id, matches in sorted(by_round.items()):
+            day_index = 0 if round_id <= 2 else 1
+            slot_index = round_id - 1 if round_id <= 2 else 0
+            for index, match in enumerate(matches):
+                schedule.append(create_match_dictionary(
+                    match, round_id, dates[day_index],
+                    problem["slots"][slot_index]["slot_id"],
+                    problem["venues"][index % len(problem["venues"])]["venue_id"],
+                ))
+
+        assert validate(schedule, instance)["H_total"] == 0
+        assert ga_module._daily_limit_lower_bound(problem, round_dates, 1) == 4
+        assert ga_module._daily_limit_report(schedule, 1)["violation_count"] == 4
+        monkeypatch.setattr(
+            ga_module, "_candidate_placements",
+            lambda *_args, **_kwargs: pytest.fail("unnecessary candidate search"),
+        )
+
+        repaired = repair(
+            schedule, problem, instance, round_dates,
+            max_matches_per_team_per_day=1,
+        )
+
+        assert repaired == schedule
+
+    def test_daily_limit_reports_fourth_match_when_cap_is_three(self):
+        schedule = [
+            {"team_a": "T01", "team_b": f"T0{index}", "date": "2025-06-14"}
+            for index in range(2, 6)
+        ]
+
+        report = ga_module._daily_limit_report(schedule, 3)
+
+        assert report["maximum_observed"] == 4
+        assert report["violation_count"] == 1
+
+    def test_eight_team_two_day_cap_has_eight_unavoidable_excess_matches(
+            self, small_instance_8):
+        problem, _, _ = small_instance_8
+        allowed_dates = problem["dates"][:2]
+        round_dates = {
+            int(match["round"]): list(allowed_dates)
+            for match in problem["matches"]
+        }
+
+        assert ga_module._daily_limit_lower_bound(problem, round_dates, 3) == 8
+
+    def test_repairs_overlapping_team_matches(self, small_instance_4):
+        problem, instance, _ = small_instance_4
+        broken = _feasible_round_schedule(problem)
+        team_matches = [gene for gene in broken
+                        if "T01" in (gene["team_a"], gene["team_b"])]
+        team_matches[1]["date"] = team_matches[0]["date"]
+        team_matches[1]["slot_id"] = team_matches[0]["slot_id"]
+        before = validate(broken, instance)
+        assert before["H2"] > 0
+
+        repaired = repair(broken, problem, instance, _get_round_dates(problem, instance))
+        after = validate(repaired, instance)
+
+        assert after["H2"] == 0
+        assert after["H1"] == 0
+
+    def test_repairs_insufficient_90_minute_rest(self, small_instance_4):
+        problem, base_instance, _ = small_instance_4
+        instance = _one_and_a_half_hour_rest(base_instance)
+        broken = _feasible_round_schedule(problem)
+        team_matches = sorted(
+            (gene for gene in broken if "T01" in (gene["team_a"], gene["team_b"])),
+            key=lambda gene: gene["round"],
+        )
+        team_matches[1]["date"] = team_matches[0]["date"]
+        team_matches[1]["slot_id"] = list(instance.slots)[1]
+        before = validate(broken, instance)
+        assert before["H2"] == 0
+        assert before["H6"] > 0
+
+        repaired = repair(broken, problem, instance, _get_round_dates(problem, instance))
+        after = validate(repaired, instance)
+
+        assert after["H6"] == 0
+        assert after["H6_shortfall_hours"] == 0
+
+    def test_repairs_combined_overlap_and_rest_violations(self, small_instance_4):
+        problem, instance, _ = small_instance_4
+        broken = _feasible_round_schedule(problem)
+        team_matches = [gene for gene in broken
+                        if "T01" in (gene["team_a"], gene["team_b"])]
+        team_matches[1]["date"] = team_matches[0]["date"]
+        team_matches[1]["slot_id"] = team_matches[0]["slot_id"]
+        before = validate(broken, instance)
+        assert before["H2"] > 0
+        assert before["H6"] > 0
+
+        repaired = repair(broken, problem, instance, _get_round_dates(problem, instance))
+        after = validate(repaired, instance)
+
+        assert after["H2"] == 0
+        assert after["H6"] == 0
+
+    def test_repairs_enabled_daily_match_limit_without_changing_official_constraints(
+            self, small_instance_4):
+        problem, base_instance, _ = small_instance_4
+        instance = replace(
+            base_instance,
+            teams={
+                team_id: replace(team, minimum_rest_hours=0.0)
+                for team_id, team in base_instance.teams.items()
+            },
+        )
+        by_round = {}
+        for match in problem["matches"]:
+            by_round.setdefault(int(match["round"]), []).append(match)
+
+        schedule = []
+        dates = problem["dates"]
+        slots = problem["slots"]
+        venues = problem["venues"]
+        for round_id, matches in sorted(by_round.items()):
+            day_index = 0 if round_id <= 2 else round_id - 2
+            slot_index = round_id - 1 if round_id <= 2 else 0
+            for index, match in enumerate(matches):
+                schedule.append(create_match_dictionary(
+                    match, round_id, dates[day_index],
+                    slots[slot_index]["slot_id"],
+                    venues[index % len(venues)]["venue_id"],
+                ))
+
+        official_before = validate(schedule, instance)
+        assert official_before["feasible"] is True
+        evaluated_before = evaluate(schedule, instance, max_matches_per_team_per_day=1)
+        assert evaluated_before.feasible is False
+        assert evaluated_before.fitness_result["hard_violations"] == 0
+        assert evaluated_before.fitness_result["application_constraints"]["violation_count"] > 0
+
+        repaired = repair(
+            schedule, problem, instance, _get_round_dates(problem, instance),
+            max_matches_per_team_per_day=1,
+        )
+        official_after = validate(repaired, instance)
+        evaluated_after = evaluate(repaired, instance, max_matches_per_team_per_day=1)
+
+        assert official_after["H_total"] == 0
+        assert evaluated_after.fitness_result["application_constraints"]["violation_count"] == 0
+        assert evaluated_after.feasible is True
+
+    def test_rejects_relocation_that_trades_overlap_for_availability(
+            self, small_instance_4, monkeypatch):
+        problem, instance, _ = small_instance_4
+        broken = _feasible_round_schedule(problem)
+        team_matches = [gene for gene in broken
+                        if "T01" in (gene["team_a"], gene["team_b"])]
+        for gene in team_matches:
+            gene["date"] = team_matches[0]["date"]
+            gene["slot_id"] = team_matches[0]["slot_id"]
+
+        selected = team_matches[0]
+        target = (
+            problem["dates"][-1],
+            problem["slots"][-1]["slot_id"],
+            problem["venues"][-1]["venue_id"],
+        )
+        problem = copy.deepcopy(problem)
+        problem["venue_availability"][(target[2], target[0], target[1])] = False
+        venue_availability = dict(instance.venue_availability)
+        from datetime import date as date_type
+        venue_availability[(target[2], date_type.fromisoformat(target[0]), target[1])] = False
+        instance = replace(instance, venue_availability=venue_availability)
+        before = validate(broken, instance)
+        assert before["H2"] > 0
+        assert before["H5"] == 0
+
+        def only_trading_move(gene, _problem, _round_dates):
+            return [target] if gene["match_id"] == selected["match_id"] else []
+
+        monkeypatch.setattr(ga_module, "_candidate_placements", only_trading_move)
+        repaired = repair(broken, problem, instance, _get_round_dates(problem, instance))
+        after = validate(repaired, instance)
+
+        assert after["H5"] == before["H5"]
+        assert after["H_total"] <= before["H_total"]
+        assert repaired == broken
+
+    def test_reports_impossible_fixed_date_placement(self, small_instance_8):
+        problem, instance, _ = small_instance_8
+        day = date.fromisoformat(problem["dates"][0])
+        rounds = {int(match["round"]) for match in problem["matches"]}
+        fixed_dates = {round_id: frozenset({day}) for round_id in rounds}
+        fixed_instance = replace(
+            instance, round_dates_fixed=True, round_dates=fixed_dates
+        )
+        round_dates = {round_id: [day.isoformat()] for round_id in rounds}
+
+        repaired = repair(
+            _feasible_round_schedule(problem), problem, fixed_instance, round_dates
+        )
+        report = validate(repaired, fixed_instance)
+
+        assert report["status"] == "valid"
+        assert report["feasible"] is False
+        assert report["H2"] > 0
+        assert all(gene["date"] == day.isoformat() for gene in repaired)
+
+    def test_leaves_already_feasible_schedule_unchanged(self, small_instance_4):
+        problem, instance, _ = small_instance_4
+        feasible = _feasible_round_schedule(problem)
+
+        repaired = repair(feasible, problem, instance, _get_round_dates(problem, instance))
+
+        assert validate(feasible, instance)["feasible"] is True
+        assert repaired == feasible
+
+    def test_preserves_fixed_rounds_and_fixed_dates(self, small_instance_4):
+        problem, instance, _ = small_instance_4
+        schedule = _feasible_round_schedule(problem)
+        rounds = {int(match["round"]) for match in problem["matches"]}
+        dates_by_round = {
+            round_id: date.fromisoformat(problem["dates"][(round_id - 1) * 2])
+            for round_id in rounds
+        }
+        fixed_instance = replace(
+            instance,
+            round_dates_fixed=True,
+            round_dates={round_id: frozenset({day})
+                         for round_id, day in dates_by_round.items()},
+        )
+        for gene in schedule:
+            if gene["round"] == min(rounds):
+                gene["date"] = problem["dates"][-1]
+                gene["round"] = max(rounds)
+                break
+
+        repaired = repair(
+            schedule, problem, fixed_instance,
+            {round_id: [day.isoformat()] for round_id, day in dates_by_round.items()},
+        )
+        report = validate(repaired, fixed_instance)
+
+        assert report["status"] == "valid"
+        assert report["H1"] == 0
+        for gene in repaired:
+            match = fixed_instance.matches[gene["match_id"]]
+            assert gene["round"] == match.round_id
+            assert date.fromisoformat(gene["date"]) == dates_by_round[match.round_id]
+
+    def test_budget_exhaustion_preserves_official_violation_report(
+            self, small_instance_4, monkeypatch):
+        problem, instance, _ = small_instance_4
+        broken = _feasible_round_schedule(problem)
+        team_matches = [gene for gene in broken
+                        if "T01" in (gene["team_a"], gene["team_b"])]
+        team_matches[1]["date"] = team_matches[0]["date"]
+        team_matches[1]["slot_id"] = team_matches[0]["slot_id"]
+        before = validate(broken, instance)
+        monkeypatch.setattr(ga_module, "_MAX_REPAIR_EVALUATIONS", 0)
+
+        repaired = repair(broken, problem, instance, _get_round_dates(problem, instance))
+        after = validate(repaired, instance)
+
+        assert after["feasible"] is False
+        assert after["H_total"] == before["H_total"]
+        assert after["H2"] == before["H2"]
+
+    def test_repair_does_not_mutate_parent_chromosome(self, small_instance_4):
+        problem, instance, _ = small_instance_4
+        parent = _feasible_round_schedule(problem)
+        team_matches = [gene for gene in parent
+                        if "T01" in (gene["team_a"], gene["team_b"])]
+        team_matches[1]["date"] = team_matches[0]["date"]
+        team_matches[1]["slot_id"] = team_matches[0]["slot_id"]
+        original = copy.deepcopy(parent)
+
+        repaired = repair(parent, problem, instance, _get_round_dates(problem, instance))
+
+        assert parent == original
+        assert validate(repaired, instance)["H_total"] <= validate(parent, instance)["H_total"]
+
+    def test_official_global_hard_constraint_vector_never_increases(self, small_instance_4):
+        problem, instance, _ = small_instance_4
+        broken = _feasible_round_schedule(problem)
+        team_matches = [gene for gene in broken
+                        if "T01" in (gene["team_a"], gene["team_b"])]
+        team_matches[1]["date"] = team_matches[0]["date"]
+        team_matches[1]["slot_id"] = team_matches[0]["slot_id"]
+        before = validate(broken, instance)
+
+        repaired = repair(broken, problem, instance, _get_round_dates(problem, instance))
+        after = validate(repaired, instance)
+
+        assert after["status"] == "valid"
+        assert after["H_total"] <= before["H_total"]
+        assert all(after[f"H{i}"] <= before[f"H{i}"] for i in range(1, 7))
+        assert after["H6_shortfall_hours"] <= before["H6_shortfall_hours"]
+
+    def test_normalizes_structurally_invalid_gene_before_repair(self, small_instance_4):
+        problem, instance, _ = small_instance_4
+        broken = _feasible_round_schedule(problem)
+        broken[0].pop("date")
+        broken[1]["slot_id"] = "unknown-slot"
+        broken[2]["team_a"] = "unknown-team"
+        assert validate(broken, instance)["status"] == "invalid_candidate"
+
+        repaired = repair(broken, problem, instance, _get_round_dates(problem, instance))
+        report = validate(repaired, instance)
+
+        expected = [match["match_id"] for match in problem["matches"]]
+        assert sorted(gene["match_id"] for gene in repaired) == sorted(expected)
+        assert report["status"] == "valid"
+        assert report["feasible"] == (report["H_total"] == 0)
+
+    def test_rejects_structural_completion_that_adds_hard_violations(
+            self, small_instance_4, monkeypatch):
+        problem, instance, _ = small_instance_4
+        schedule = _feasible_round_schedule(problem)
+        missing = schedule.pop()
+        duplicate = copy.deepcopy(schedule[0])
+        duplicate["date"] = problem["dates"][-1]
+        schedule.append(duplicate)
+        before = validate(schedule, instance)
+        unique_partial = []
+        seen = set()
+        for gene in schedule:
+            if gene["match_id"] not in seen:
+                unique_partial.append(gene)
+                seen.add(gene["match_id"])
+        baseline = validate(unique_partial, instance)
+        shared_match = next(
+            gene for gene in unique_partial
+            if {gene["team_a"], gene["team_b"]}
+            & {missing["team_a"], missing["team_b"]}
+        )
+        harmful = (
+            shared_match["date"], shared_match["slot_id"],
+            next(venue["venue_id"] for venue in problem["venues"]
+                 if venue["venue_id"] != shared_match["venue_id"]),
+        )
+        hypothetical = copy.deepcopy(unique_partial)
+        hypothetical.append(create_match_dictionary(
+            next(match for match in problem["matches"]
+                 if match["match_id"] == missing["match_id"]),
+            missing["round"], *harmful,
+        ))
+        harmful_report = validate(hypothetical, instance)
+        assert before["status"] == "valid"
+        assert harmful_report["H1"] < baseline["H1"]
+        assert harmful_report["H2"] > baseline["H2"]
+
+        def only_harmful_placement(gene, _problem, _round_dates):
+            return [harmful] if gene["match_id"] == missing["match_id"] else []
+
+        monkeypatch.setattr(ga_module, "_candidate_placements", only_harmful_placement)
+        with pytest.raises(ValueError, match="without increasing"):
+            repair(schedule, problem, instance, _get_round_dates(problem, instance))
+
+    def test_uses_bounded_coordinated_relocations_at_a_local_optimum(
+            self, small_instance_8, monkeypatch):
+        problem, instance, _ = small_instance_8
+        schedule = _feasible_round_schedule(problem)
+        team_matches = sorted(
+            (gene for gene in schedule if "T01" in (gene["team_a"], gene["team_b"])),
+            key=lambda gene: gene["round"],
+        )
+        first, second, third = team_matches[:3]
+        day = problem["dates"][-1]
+        first["date"] = second["date"] = third["date"] = day
+        first["slot_id"] = second["slot_id"] = problem["slots"][0]["slot_id"]
+        third["slot_id"] = problem["slots"][1]["slot_id"]
+        for gene, venue in zip(
+                (first, second, third), problem["venues"][:3]):
+            gene["venue_id"] = venue["venue_id"]
+        assert len({first["venue_id"], second["venue_id"], third["venue_id"]}) == 3
+        first_alt = problem["slots"][1]["slot_id"]
+        third_alt = problem["slots"][2]["slot_id"]
+
+        def constrained_placements(gene, _problem, _round_dates):
+            if gene["match_id"] == first["match_id"]:
+                return [(day, first_alt, first["venue_id"])]
+            if gene["match_id"] == third["match_id"]:
+                return [(day, third_alt, third["venue_id"])]
+            return []
+
+        monkeypatch.setattr(ga_module, "_candidate_placements", constrained_placements)
+        round_dates = _get_round_dates(problem, instance)
+        before = validate(schedule, instance)
+        direct_first = copy.deepcopy(schedule)
+        first_index = next(i for i, gene in enumerate(direct_first)
+                           if gene["match_id"] == first["match_id"])
+        direct_first[first_index]["slot_id"] = first_alt
+        direct_report = validate(direct_first, instance)
+        assert before["H_total"] > 0
+        assert direct_report["H_total"] == before["H_total"]
+
+        repaired = repair(schedule, problem, instance, round_dates)
+        after = validate(repaired, instance)
+
+        assert after["H_total"] < before["H_total"]
+        assert all(after[f"H{i}"] <= before[f"H{i}"] for i in range(1, 7))
+        assert len({gene["match_id"] for gene in repaired}) == len(problem["matches"])
+
+    def test_reports_impossible_fixed_dates(self, small_instance_8):
+        problem, instance, _ = small_instance_8
+        day = date.fromisoformat(problem["dates"][0])
+        rounds = {int(match["round"]) for match in problem["matches"]}
+        fixed_instance = replace(
+            instance,
+            round_dates_fixed=True,
+            round_dates={round_id: frozenset({day}) for round_id in rounds},
+        )
+        round_dates = {round_id: [day.isoformat()] for round_id in rounds}
+
+        repaired = repair(
+            _feasible_round_schedule(problem), problem, fixed_instance, round_dates
+        )
+        report = validate(repaired, fixed_instance)
+
+        assert report["status"] == "valid"
+        assert report["feasible"] is False
+        assert report["H_total"] > 0
+        assert len({gene["match_id"] for gene in repaired}) == len(problem["matches"])
+
+    def test_invalid_start_is_never_reported_feasible(self, small_instance_8):
+        problem, instance, _ = small_instance_8
+        day = date.fromisoformat(problem["dates"][0])
+        rounds = {int(match["round"]) for match in problem["matches"]}
+        fixed_instance = replace(
+            instance,
+            round_dates_fixed=True,
+            round_dates={round_id: frozenset({day}) for round_id in rounds},
+        )
+        round_dates = {round_id: [day.isoformat()] for round_id in rounds}
+        broken = _feasible_round_schedule(problem)
+        broken[0].pop("slot_id")
+
+        repaired = repair(broken, problem, fixed_instance, round_dates)
+        report = validate(repaired, fixed_instance)
+        evaluated = evaluate(repaired, fixed_instance)
+
+        assert report["status"] == "valid"
+        assert report["feasible"] == (report["H_total"] == 0)
+        assert evaluated.feasible is report["feasible"]
+        assert report["feasible"] is False
+
+
+# ---------------------------------------------------------------------------
+# 7c. GA end-to-end produces a feasible schedule (official validation)
+# ---------------------------------------------------------------------------
+
+class TestGAFeasibilityIntegration:
+
+    def test_ga_returns_feasible_schedule_small_instance(self, small_instance_4):
+        problem, instance, folder = small_instance_4
+        config = GAConfig(
+            population_size=16,
+            num_elites=2,
+            max_generations=8,
+            random_seed=42,
+            verbose=False,
+        )
+        result = run_ga(problem, instance, config, folder)
+        report = validate(result.best_schedule, instance)
+        assert report["feasible"] is True
+        assert report["H_total"] == 0
+
+    def test_ga_initial_population_repair_enforces_daily_limit(self, small_instance_4):
+        problem, instance, folder = small_instance_4
+        config = GAConfig(
+            population_size=4,
+            num_elites=1,
+            max_generations=1,
+            random_seed=42,
+            verbose=False,
+            max_matches_per_team_per_day=1,
+        )
+
+        result = run_ga(problem, instance, config, folder)
+
+        assert result.best_individual.feasible is True
+        assert result.best_individual.fitness_result["application_constraints"][
+            "violation_count"
+        ] == 0
+        assert validate(result.best_schedule, instance)["feasible"] is True
 
 
 # ---------------------------------------------------------------------------

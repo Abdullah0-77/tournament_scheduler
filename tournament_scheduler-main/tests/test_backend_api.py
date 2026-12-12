@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -19,10 +20,10 @@ if str(BACKEND_DIR) not in sys.path:
 import backend_api  # noqa: E402
 from data_loader import load_dataset, validate_dataset as raw_validate_dataset  # noqa: E402
 from dataset_generator import generate_instance  # noqa: E402
-from genetic_algorithm import GAConfig, run_ga  # noqa: E402
+from genetic_algorithm import GAConfig, GAResult, Individual, evaluate, run_ga  # noqa: E402
 from greedy_baseline import generate_greedy_schedule  # noqa: E402
 from memetic_algorithm import MAConfig, run_ma  # noqa: E402
-from problem_model import build_problem  # noqa: E402
+from problem_model import build_problem, create_match_dictionary  # noqa: E402
 from scheduling import InstanceDataError, fitness as official_fitness, load_instance, validate  # noqa: E402
 
 
@@ -237,6 +238,61 @@ class TestBackendAPI(unittest.TestCase):
         direct_res = run_ga(prob, inst, GAConfig(**overrides), dataset_folder=str(ext_dir))
         self.assertEqual(api_res.fitness, direct_res.best_individual.fitness_value)
         self.assertEqual(api_res.best_schedule, direct_res.best_schedule)
+
+    def test_ga_result_feasibility_includes_enabled_daily_limit(self) -> None:
+        ext_dir = self.tmp_path / "daily_limit_4"
+        generate_instance(
+            str(ext_dir), num_teams=4, num_venues=2, num_slots=2,
+            num_days=10, start_date="2027-01-01", minimum_rest_hours=0,
+        )
+        data = load_dataset(str(ext_dir))
+        instance = load_instance(str(ext_dir))
+        problem = build_problem(data)
+        by_round = {}
+        for match in problem["matches"]:
+            by_round.setdefault(int(match["round"]), []).append(match)
+
+        schedule = []
+        dates = problem["dates"]
+        slots = problem["slots"]
+        venues = problem["venues"]
+        for round_id, matches in sorted(by_round.items()):
+            day_index = 0 if round_id <= 2 else round_id - 2
+            slot_index = round_id - 1 if round_id <= 2 else 0
+            for index, match in enumerate(matches):
+                schedule.append(create_match_dictionary(
+                    match, round_id, dates[day_index],
+                    slots[slot_index]["slot_id"],
+                    venues[index % len(venues)]["venue_id"],
+                ))
+
+        individual = evaluate(schedule, instance, max_matches_per_team_per_day=1)
+        self.assertTrue(validate(schedule, instance)["feasible"])
+        self.assertFalse(individual.feasible)
+        ga_result = GAResult(
+            best_individual=individual,
+            best_schedule=schedule,
+            history=[],
+            generations_run=0,
+            config=GAConfig(max_matches_per_team_per_day=1),
+        )
+        with mock.patch.object(backend_api, "run_ga", return_value=ga_result):
+            result = backend_api.run_genetic_algorithm(
+                ext_dir,
+                population_size=3,
+                max_generations=0,
+                max_matches_per_team_per_day=1,
+                verbose=False,
+            )
+
+        self.assertEqual(result.hard_constraints["H_total"], 0)
+        self.assertFalse(result.feasible)
+        self.assertEqual(result.metrics["max_matches_per_team_per_day_limit"], 1)
+        self.assertGreater(result.metrics["max_matches_per_team_per_day_violations"], 0)
+
+    def test_ga_daily_limit_must_be_positive_integer(self) -> None:
+        with self.assertRaises(backend_api.InvalidConfigurationError):
+            backend_api.build_ga_config(max_matches_per_team_per_day=0)
 
     # 10. MA execution, valid overrides, result retrieval, equivalence
     def test_run_ma_and_equivalence(self) -> None:

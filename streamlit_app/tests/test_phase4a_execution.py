@@ -183,7 +183,10 @@ class Phase4AExecutionTests(unittest.TestCase):
     # --- 5 / 6: configuration reaches the backend -----------------------------
 
     def test_05_ga_configuration_reaches_backend(self):  # Test 5
-        session = self._session("GA", s_pop=7, s_gen=9, s_mut=20)
+        session = self._session(
+            "GA", s_pop=7, s_gen=9, s_mut=20,
+            pref_max=3, pref_max_on=True,
+        )
         with mock.patch.object(backend_bridge, "run_genetic",
                                return_value=_fake_result(self.api, "GeneticAlgorithm")) as ga:
             record = backend_bridge.execute_selection(session)
@@ -193,11 +196,32 @@ class Phase4AExecutionTests(unittest.TestCase):
         self.assertEqual(config.population_size, 7)
         self.assertEqual(config.max_generations, 9)
         self.assertAlmostEqual(config.mutation_prob, 0.20, places=9)
+        self.assertEqual(config.max_matches_per_team_per_day, 3)
         # The effective configuration is exactly the one recorded for the run.
         recorded = record["configs"]["GeneticAlgorithm"]
         self.assertEqual(recorded["population_size"], 7)
         self.assertEqual(recorded["max_generations"], 9)
         self.assertAlmostEqual(recorded["mutation_prob"], 0.20, places=9)
+        self.assertEqual(recorded["max_matches_per_team_per_day"], 3)
+
+    def test_ga_daily_limit_is_omitted_when_disabled(self):  # Test 5 (configuration)
+        session = self._session(
+            "GA", s_pop=7, s_gen=9, s_mut=20,
+            pref_max=3, pref_max_on=False,
+        )
+        with mock.patch.object(
+                backend_bridge, "run_genetic",
+                return_value=_fake_result(self.api, "GeneticAlgorithm")) as ga:
+            backend_bridge.execute_selection(session)
+
+        self.assertIsNone(ga.call_args.args[1].max_matches_per_team_per_day)
+
+    def test_ga_daily_limit_rejects_non_integer_value(self):
+        session = self._session("GA", pref_max=2.5, pref_max_on=True)
+
+        errors = backend_bridge.validate_selection(session)
+
+        self.assertTrue(any("max_matches_per_team_per_day" in error for error in errors))
 
     def test_06_ma_configuration_reaches_backend(self):  # Test 6
         session = self._session("MA", s_pop=6, s_gen=4, s_mut=10, s_local=50)

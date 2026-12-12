@@ -237,11 +237,19 @@ def ga_overrides(values: Any) -> dict[str, Any]:
     ``s_mut`` is a percentage in the UI while the backend expects a decimal
     mutation probability, so it is divided by 100 exactly once, here.
     """
-    return {
+    overrides = {
         "population_size": int(_control(values, "s_pop")),
         "max_generations": int(_control(values, "s_gen")),
         "mutation_prob": float(_control(values, "s_mut")) / 100.0,
     }
+    if _session_get(values, "pref_max_on", False):
+        daily_limit = _session_get(values, "pref_max", None)
+        if daily_limit is None:
+            raise ValueError("Maximum matches per team per day is enabled but unset.")
+        overrides["max_matches_per_team_per_day"] = daily_limit
+    else:
+        overrides["max_matches_per_team_per_day"] = None
+    return overrides
 
 
 def ma_overrides(values: Any) -> dict[str, Any]:
@@ -253,6 +261,7 @@ def ma_overrides(values: Any) -> dict[str, Any]:
     budget and 0% disables the per-generation refinement.
     """
     overrides = ga_overrides(values)
+    overrides.pop("max_matches_per_team_per_day", None)
     default_budget = int(default_ma_config().get("ls_evals_per_generation") or 0)
     overrides["ls_evals_per_generation"] = int(round(
         default_budget * float(_control(values, "s_local")) / 100.0))

@@ -1,5 +1,3 @@
-
-
 from __future__ import annotations
 
 import copy
@@ -8,7 +6,10 @@ import math
 import os
 import random
 import time
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date as _Date
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -18,6 +19,7 @@ from problem_model import build_problem, create_match_dictionary
 from scheduling import fitness as official_fitness
 from scheduling import load_instance, validate
 from scheduling.export import experiment_row, export_experiment_results
+from scheduling.schedule import match_interval
 
 # Configration
 
@@ -33,6 +35,7 @@ class GAConfig:
     early_stopping_patience: int = 50
     random_seed: int = 42
     verbose: bool = True
+    max_matches_per_team_per_day: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +81,20 @@ def _compare_individuals(a: Individual, b: Individual) -> int:
     if not a.feasible and b.feasible:
         return 1
 
+    def hard_total(individual: Individual) -> int:
+        result = individual.fitness_result or {}
+        application = result.get("application_constraints") or {}
+        return int(result.get("H_total", result.get("hard_violations", 0)) or 0) + int(
+            application.get("violation_count", 0) or 0
+        )
+
+    a_hard_total = hard_total(a)
+    b_hard_total = hard_total(b)
+    if a_hard_total < b_hard_total:
+        return -1
+    if a_hard_total > b_hard_total:
+        return 1
+
     # Both feasible or both infeasible: compare fitness (lower is better)
     if a.fitness_value < b.fitness_value:
         return -1
@@ -87,8 +104,70 @@ def _compare_individuals(a: Individual, b: Individual) -> int:
 
 
 
-def evaluate(chromosome: List[Dict[str, Any]], instance) -> Individual:
-    result = official_fitness(chromosome, instance)
+def _daily_limit_report(
+    chromosome: List[Dict[str, Any]],
+    max_matches_per_team_per_day: Optional[int],
+) -> Dict[str, Any]:
+    if max_matches_per_team_per_day is None:
+        return {
+            "enabled": False,
+            "limit": None,
+            "maximum_observed": 0,
+            "violation_count": 0,
+        }
+
+    counts: Dict[Tuple[str, str], int] = defaultdict(int)
+    for gene in chromosome:
+        if not isinstance(gene, dict):
+            continue
+        day = str(gene.get("date"))
+        for team in (gene.get("team_a"), gene.get("team_b")):
+            if team is not None:
+                counts[(str(team), day)] += 1
+
+    maximum = max(counts.values(), default=0)
+    violations = sum(
+        max(0, count - max_matches_per_team_per_day)
+        for count in counts.values()
+    )
+    return {
+        "enabled": True,
+        "limit": max_matches_per_team_per_day,
+        "maximum_observed": maximum,
+        "violation_count": violations,
+    }
+
+
+def _daily_limit_lower_bound(
+    problem: Dict[str, Any],
+    round_dates: Dict[int, List[str]],
+    max_matches_per_team_per_day: int,
+) -> int:
+    team_match_counts: Dict[str, int] = defaultdict(int)
+    team_allowed_dates: Dict[str, set] = defaultdict(set)
+    for match in problem["matches"]:
+        round_id = match.get("round", match.get("round_id"))
+        allowed_dates = round_dates.get(round_id, problem["dates"])
+        for team in (match["team_a"], match["team_b"]):
+            team_match_counts[team] += 1
+            team_allowed_dates[team].update(str(day) for day in allowed_dates)
+
+    return sum(
+        max(0, count - max_matches_per_team_per_day * len(team_allowed_dates[team]))
+        for team, count in team_match_counts.items()
+    )
+
+
+def evaluate(
+    chromosome: List[Dict[str, Any]],
+    instance,
+    max_matches_per_team_per_day: Optional[int] = None,
+) -> Individual:
+    result = dict(official_fitness(chromosome, instance))
+    application_constraints = _daily_limit_report(
+        chromosome, max_matches_per_team_per_day
+    )
+    result["application_constraints"] = application_constraints
     status = result.get("status", "invalid_candidate")
 
     if status == "invalid_candidate" or result.get("fitness") is None:
@@ -99,11 +178,14 @@ def evaluate(chromosome: List[Dict[str, Any]], instance) -> Individual:
             feasible=False,
         )
 
+    feasible = bool(result.get("feasible", False)) and (
+        application_constraints["violation_count"] == 0
+    )
     return Individual(
         chromosome=chromosome,
         fitness_result=result,
         fitness_value=float(result["fitness"]),
-        feasible=bool(result.get("feasible", False)),
+        feasible=feasible,
     )
 
 
@@ -239,7 +321,9 @@ def _load_reference_schedule(dataset_folder: str) -> Optional[List[Dict[str, Any
 
 def initialize_population(problem: Dict[str, Any], instance,
                           config: GAConfig,
-                          dataset_folder: str = "dataset") -> List[Individual]:
+                          dataset_folder: str = "dataset",
+                          max_matches_per_team_per_day: Optional[int] = None,
+                          ) -> List[Individual]:
     """Create the initial population using a hybrid strategy."""
     population: List[Individual] = []
     seen_hashes: set = set()
@@ -254,11 +338,16 @@ def initialize_population(problem: Dict[str, Any], instance,
     def _add(chrom: Optional[List[Dict[str, Any]]]) -> bool:
         if chrom is None:
             return False
+        if max_matches_per_team_per_day is not None:
+            chrom = repair(
+                chrom, problem, instance, round_dates,
+                max_matches_per_team_per_day,
+            )
         h = _chrom_hash(chrom)
         if h in seen_hashes:
             return False
         seen_hashes.add(h)
-        ind = evaluate(chrom, instance)
+        ind = evaluate(chrom, instance, max_matches_per_team_per_day)
         population.append(ind)
         return True
 
@@ -436,53 +525,531 @@ def mutate(chromosome: List[Dict[str, Any]], problem: Dict[str, Any],
 # Repair
 # ---------------------------------------------------------------------------
 
-def repair(chromosome: List[Dict[str, Any]], problem: Dict[str, Any],
-           instance, round_dates: Dict[int, List[str]]) -> List[Dict[str, Any]]:
-    """Attempt to repair a chromosome to make it structurally valid.
+_MAX_REPAIR_EVALUATIONS = 40000
+_MAX_COORDINATED_REPAIR_EVALUATIONS = 2000
+_MAX_NEUTRAL_PLACEMENTS_PER_MATCH = 12
 
-    Repairs:
-      1. Remove duplicate match assignments (keep first).
-      2. Add missing matches with smart random assignments.
-      3. Fix round membership to match the instance's fixed rounds.
+
+def _interval_for(date_value: Any, slot_id: Any, instance, cache: Dict[Any, Any]):
+    """(start, end) datetimes for a (date, slot) pair, cached; ``None`` if invalid."""
+    key = (str(date_value), slot_id)
+    if key not in cache:
+        try:
+            cache[key] = match_interval(_Date.fromisoformat(key[0]), key[1], instance)
+        except Exception:
+            cache[key] = None
+    return cache[key]
+
+
+class _IntervalIndex:
+    """Sorted interval view over the *other* matches of a team or venue.
+
+    Mirrors the ordering used by the official validator
+    (:func:`scheduling.schedule.group_schedule`, sorted by
+    ``(start, end, match_id)``) and answers, in ``O(log n)``:
+
+    * ``overlap``        – how many indexed intervals overlap a candidate
+      interval (this is the per-match contribution to H2/H3);
+    * ``rest_insertion`` – the net change in minimum-rest violations (H6) when
+      the candidate interval is inserted into (or removed from) the index.
     """
+
+    __slots__ = ("starts", "ends", "keys")
+
+    def __init__(self, entries: List[Tuple[Any, Any, str]]) -> None:
+        entries.sort()
+        self.keys = entries
+        self.starts = [entry[0] for entry in entries]
+        self.ends = sorted(entry[1] for entry in entries)
+
+    def _neighbours(self, interval, match_id):
+        position = bisect_left(self.keys, (interval[0], interval[1], match_id))
+        previous = self.keys[position - 1] if position else None
+        following = self.keys[position] if position < len(self.keys) else None
+        return previous, following
+
+    def overlap(self, interval) -> int:
+        if interval is None or not self.keys:
+            return 0
+        start, end = interval
+        return bisect_left(self.starts, end) - bisect_right(self.ends, start)
+
+    def rest_insertion(self, interval, match_id: str, rest_seconds: float) -> int:
+        """Net change in H6 when ``interval``'s match occupies this position."""
+        if interval is None or not self.keys:
+            return 0
+        previous, following = self._neighbours(interval, match_id)
+        count = 0
+        if previous is not None and (interval[0] - previous[1]).total_seconds() < rest_seconds:
+            count += 1
+        if following is not None and (following[0] - interval[1]).total_seconds() < rest_seconds:
+            count += 1
+        if (previous is not None and following is not None
+                and (following[0] - previous[1]).total_seconds() < rest_seconds):
+            count -= 1
+        return count
+
+
+def _candidate_placements(gene: Dict[str, Any], problem: Dict[str, Any],
+                          round_dates: Dict[int, List[str]]) -> List[Tuple[str, str, str]]:
+    """(date, slot_id, venue_id) options for a gene, same-date options first."""
+    round_id = gene.get("round")
+    allowed = round_dates[round_id] if round_id in round_dates else problem["dates"]
+    current = str(gene.get("date"))
+    slots = [s["slot_id"] for s in problem["slots"]]
+    venues = [v["venue_id"] for v in problem["venues"]]
+
+    def _expand(date_group: List[str]) -> List[Tuple[str, str, str]]:
+        pairs = [(d, s) for d in date_group for s in slots]
+        random.shuffle(pairs)
+        out: List[Tuple[str, str, str]] = []
+        for day, slot in pairs:
+            shuffled = list(venues)
+            random.shuffle(shuffled)
+            for venue in shuffled:
+                out.append((day, slot, venue))
+        return out
+
+    same_date = [str(d) for d in allowed if str(d) == current]
+    other_dates = [str(d) for d in allowed if str(d) != current]
+    return _expand(same_date) + _expand(other_dates)
+
+
+def _repair_hard_constraints(genes: List[Dict[str, Any]], problem: Dict[str, Any],
+                             instance, round_dates: Dict[int, List[str]],
+                             max_passes: Optional[int] = None,
+                             max_matches_per_team_per_day: Optional[int] = None,
+                             ) -> List[Dict[str, Any]]:
+    """Resolve H2 (team clashes), H3 (venue clashes), H4/H5 (availability) and
+    H6 (minimum rest) by relocating offending matches.
+
+    Incremental scores narrow the candidate search, but the official validator
+    decides whether a relocation is accepted. The hard-violation vector must
+    improve monotonically, so repair cannot trade one hard constraint for
+    another.
+    """
+    if not genes:
+        return genes
+
+    current_report = validate(genes, instance)
+    if current_report["status"] != "valid":
+        return genes
+    current_daily = _daily_limit_report(genes, max_matches_per_team_per_day)
+    daily_lower_bound = (
+        _daily_limit_lower_bound(
+            problem, round_dates, max_matches_per_team_per_day
+        )
+        if max_matches_per_team_per_day is not None else 0
+    )
+
+    team_rest = {team_id: team.minimum_rest_hours for team_id, team in instance.teams.items()}
+    team_availability = problem["team_availability"]
+    venue_availability = problem["venue_availability"]
+    cache: Dict[Any, Any] = {}
+
+    team_matches: Dict[str, set] = defaultdict(set)
+    venue_matches: Dict[str, set] = defaultdict(set)
+    team_day_matches: Dict[Tuple[str, str], set] = defaultdict(set)
+    for index, gene in enumerate(genes):
+        team_matches[gene["team_a"]].add(index)
+        team_matches[gene["team_b"]].add(index)
+        venue_matches[gene["venue_id"]].add(index)
+        for team in (gene["team_a"], gene["team_b"]):
+            team_day_matches[(team, str(gene["date"]))].add(index)
+
+    def _others(members: set, index: int) -> _IntervalIndex:
+        """Sorted interval index of a group's matches, excluding ``index``."""
+        entries = []
+        for j in members:
+            if j == index:
+                continue
+            gene = genes[j]
+            interval = _interval_for(gene["date"], gene["slot_id"], instance, cache)
+            if interval is not None:
+                entries.append((interval[0], interval[1], gene["match_id"]))
+        return _IntervalIndex(entries)
+
+    def _load(index: int, interval, other_a: _IntervalIndex,
+              other_b: _IntervalIndex, other_v: _IntervalIndex) -> int:
+        """How many hard violations involve this gene at its current placement."""
+        if interval is None:
+            return 1
+        gene = genes[index]
+        day, slot, match_id = str(gene["date"]), gene["slot_id"], gene["match_id"]
+        total = 0
+        for team in (gene["team_a"], gene["team_b"]):
+            if not team_availability.get((team, day, slot), False):
+                total += 1
+        if not venue_availability.get((gene["venue_id"], day, slot), False):
+            total += 1
+        for team, other in ((gene["team_a"], other_a), (gene["team_b"], other_b)):
+            rest_seconds = team_rest.get(team, 0.0) * 3600.0
+            total += other.overlap(interval)
+            total += max(other.rest_insertion(interval, match_id, rest_seconds), 0)
+            if (max_matches_per_team_per_day is not None
+                    and len(team_day_matches[(team, day)]) > max_matches_per_team_per_day):
+                total += 1
+        total += other_v.overlap(interval)
+        return total
+
+    def _delta(index: int, new_date: str, new_slot: str, new_venue: str,
+               old_interval, new_interval, other_a: _IntervalIndex,
+               other_b: _IntervalIndex, venue_index: Dict[str, _IntervalIndex],
+               old_venue: str) -> int:
+        """Estimate the hard-violation delta for this placement."""
+        if new_interval is None:
+            return 1
+        gene = genes[index]
+        old_date, old_slot = str(gene["date"]), gene["slot_id"]
+        match_id = gene["match_id"]
+
+        delta = 0
+        for team in (gene["team_a"], gene["team_b"]):
+            old_ok = 1 if team_availability.get((team, old_date, old_slot), False) else 0
+            new_ok = 1 if team_availability.get((team, new_date, new_slot), False) else 0
+            delta += old_ok - new_ok
+        old_ok = 1 if venue_availability.get((old_venue, old_date, old_slot), False) else 0
+        new_ok = 1 if venue_availability.get((new_venue, new_date, new_slot), False) else 0
+        delta += old_ok - new_ok
+
+        for team, other in ((gene["team_a"], other_a), (gene["team_b"], other_b)):
+            rest_seconds = team_rest.get(team, 0.0) * 3600.0
+            delta += other.overlap(new_interval) - other.overlap(old_interval)
+            delta += (other.rest_insertion(new_interval, match_id, rest_seconds)
+                      - other.rest_insertion(old_interval, match_id, rest_seconds))
+
+        new_venue_index = venue_index.get(new_venue)
+        old_venue_index = venue_index.get(old_venue)
+        if new_venue_index is not None:
+            delta += new_venue_index.overlap(new_interval)
+        if old_venue_index is not None:
+            delta -= old_venue_index.overlap(old_interval)
+        if max_matches_per_team_per_day is not None and old_date != new_date:
+            for team in (gene["team_a"], gene["team_b"]):
+                old_count = len(team_day_matches[(team, old_date)])
+                new_count = len(team_day_matches[(team, new_date)])
+                delta += max(0, new_count + 1 - max_matches_per_team_per_day)
+                delta -= max(0, new_count - max_matches_per_team_per_day)
+                delta += max(0, old_count - 1 - max_matches_per_team_per_day)
+                delta -= max(0, old_count - max_matches_per_team_per_day)
+        return delta
+
+    def _non_worsening(report: Dict[str, Any], baseline: Dict[str, Any],
+                       daily: Dict[str, Any], baseline_daily: Dict[str, Any]) -> bool:
+        return (report["status"] == "valid"
+                and all(report[f"H{i}"] <= baseline[f"H{i}"] for i in range(1, 7))
+                and report["H6_shortfall_hours"] <= baseline["H6_shortfall_hours"]
+                and daily["violation_count"] <= baseline_daily["violation_count"])
+
+    def _strict_improvement(report: Dict[str, Any], baseline: Dict[str, Any],
+                            daily: Dict[str, Any], baseline_daily: Dict[str, Any]) -> bool:
+        return (_non_worsening(report, baseline, daily, baseline_daily)
+                and report["H_total"] + daily["violation_count"]
+                < baseline["H_total"] + baseline_daily["violation_count"])
+
+    def _commit(candidate: List[Dict[str, Any]], indices: Tuple[int, ...],
+                report: Dict[str, Any], daily: Dict[str, Any]) -> None:
+        nonlocal current_report, current_daily
+        for index in indices:
+            old_gene = genes[index]
+            new_gene = candidate[index]
+            old_venue = genes[index]["venue_id"]
+            new_venue = candidate[index]["venue_id"]
+            if str(old_gene["date"]) != str(new_gene["date"]):
+                for team in (old_gene["team_a"], old_gene["team_b"]):
+                    team_day_matches[(team, str(old_gene["date"]))].discard(index)
+                    team_day_matches[(team, str(new_gene["date"]))].add(index)
+            genes[index] = candidate[index]
+            if old_venue != new_venue:
+                venue_matches[old_venue].discard(index)
+                venue_matches[new_venue].add(index)
+        current_report = report
+        current_daily = daily
+
+    def _try_coordinated_relocation() -> bool:
+        """Try one neutral move followed by a related improving move."""
+        nonlocal budget
+        evaluation_limit = min(budget, _MAX_COORDINATED_REPAIR_EVALUATIONS)
+        evaluations = 0
+        conflicted: List[int] = []
+        for index, gene in enumerate(genes):
+            interval = _interval_for(gene["date"], gene["slot_id"], instance, cache)
+            other_a = _others(team_matches[gene["team_a"]], index)
+            other_b = _others(team_matches[gene["team_b"]], index)
+            other_v = _others(venue_matches.get(gene["venue_id"], set()), index)
+            if _load(index, interval, other_a, other_b, other_v) > 0:
+                conflicted.append(index)
+        random.shuffle(conflicted)
+
+        for first_index in conflicted:
+            first_gene = genes[first_index]
+            related = [
+                index for index, gene in enumerate(genes)
+                if index != first_index
+                and ({first_gene["team_a"], first_gene["team_b"]}
+                     & {gene["team_a"], gene["team_b"]}
+                     or first_gene["venue_id"] == gene["venue_id"])
+            ]
+            random.shuffle(related)
+            first_options = 0
+            for first_date, first_slot, first_venue in _candidate_placements(
+                    first_gene, problem, round_dates):
+                if (first_date == str(first_gene["date"])
+                        and first_slot == first_gene["slot_id"]
+                        and first_venue == first_gene["venue_id"]):
+                    continue
+                if evaluations >= evaluation_limit:
+                    return False
+                evaluations += 1
+                budget -= 1
+                first_options += 1
+                first_candidate = copy.deepcopy(genes)
+                first_candidate[first_index]["date"] = first_date
+                first_candidate[first_index]["slot_id"] = first_slot
+                first_candidate[first_index]["venue_id"] = first_venue
+                first_report = validate(first_candidate, instance)
+                first_daily = _daily_limit_report(
+                    first_candidate, max_matches_per_team_per_day
+                )
+
+                if _strict_improvement(
+                        first_report, current_report, first_daily, current_daily):
+                    _commit(first_candidate, (first_index,), first_report, first_daily)
+                    return True
+                if (first_report["H_total"] + first_daily["violation_count"]
+                        != current_report["H_total"] + current_daily["violation_count"]
+                        or not _non_worsening(
+                            first_report, current_report, first_daily, current_daily)):
+                    if first_options >= _MAX_NEUTRAL_PLACEMENTS_PER_MATCH:
+                        break
+                    continue
+
+                for second_index in related:
+                    second_gene = first_candidate[second_index]
+                    second_options = 0
+                    for second_date, second_slot, second_venue in _candidate_placements(
+                            second_gene, problem, round_dates):
+                        if (second_date == str(second_gene["date"])
+                                and second_slot == second_gene["slot_id"]
+                                and second_venue == second_gene["venue_id"]):
+                            continue
+                        if evaluations >= evaluation_limit:
+                            return False
+                        evaluations += 1
+                        budget -= 1
+                        second_options += 1
+                        combined = copy.deepcopy(first_candidate)
+                        combined[second_index]["date"] = second_date
+                        combined[second_index]["slot_id"] = second_slot
+                        combined[second_index]["venue_id"] = second_venue
+                        combined_report = validate(combined, instance)
+                        combined_daily = _daily_limit_report(
+                            combined, max_matches_per_team_per_day
+                        )
+                        if (_strict_improvement(
+                                combined_report, current_report,
+                                combined_daily, current_daily)
+                                and _strict_improvement(
+                                    combined_report, first_report,
+                                    combined_daily, first_daily)):
+                            _commit(
+                                combined, (first_index, second_index),
+                                combined_report, combined_daily
+                            )
+                            return True
+                        if second_options >= _MAX_NEUTRAL_PLACEMENTS_PER_MATCH:
+                            break
+                if first_options >= _MAX_NEUTRAL_PLACEMENTS_PER_MATCH:
+                    break
+        return False
+
+    budget = _MAX_REPAIR_EVALUATIONS
+    passes = 0
+    while budget > 0 and (max_passes is None or passes < max_passes):
+        if (current_report["H_total"] == 0
+                and max_matches_per_team_per_day is not None
+                and current_daily["violation_count"] == daily_lower_bound):
+            break
+        passes += 1
+        moved = False
+        coordination_reserve = min(
+            _MAX_COORDINATED_REPAIR_EVALUATIONS, budget // 8
+        )
+        order = list(range(len(genes)))
+        random.shuffle(order)
+        for index in order:
+            if budget <= coordination_reserve:
+                break
+            gene = genes[index]
+            old_venue = gene["venue_id"]
+            old_interval = _interval_for(gene["date"], gene["slot_id"], instance, cache)
+            other_a = _others(team_matches[gene["team_a"]], index)
+            other_b = _others(team_matches[gene["team_b"]], index)
+            old_v_index = _others(venue_matches.get(old_venue, set()), index)
+            if _load(index, old_interval, other_a, other_b, old_v_index) <= 0:
+                continue
+            venue_index = {vid: _others(members, index)
+                           for vid, members in venue_matches.items()}
+            for new_date, new_slot, new_venue in _candidate_placements(gene, problem, round_dates):
+                if (new_date == str(gene["date"]) and new_slot == gene["slot_id"]
+                        and new_venue == gene["venue_id"]):
+                    continue
+                if budget <= coordination_reserve:
+                    break
+                budget -= 1
+                new_interval = _interval_for(new_date, new_slot, instance, cache)
+                if new_interval is None or _delta(
+                        index, new_date, new_slot, new_venue,
+                        old_interval, new_interval,
+                        other_a, other_b, venue_index, old_venue) >= 0:
+                    continue
+
+                candidate = copy.deepcopy(genes)
+                candidate[index]["date"] = new_date
+                candidate[index]["slot_id"] = new_slot
+                candidate[index]["venue_id"] = new_venue
+                candidate_report = validate(candidate, instance)
+                candidate_daily = _daily_limit_report(
+                    candidate, max_matches_per_team_per_day
+                )
+                if not _strict_improvement(
+                        candidate_report, current_report,
+                        candidate_daily, current_daily):
+                    continue
+
+                _commit(candidate, (index,), candidate_report, candidate_daily)
+                moved = True
+                break
+        if not moved:
+            moved = _try_coordinated_relocation()
+        if not moved:
+            break
+    return genes
+
+
+def repair(chromosome: List[Dict[str, Any]], problem: Dict[str, Any],
+           instance, round_dates: Dict[int, List[str]],
+           max_matches_per_team_per_day: Optional[int] = None) -> List[Dict[str, Any]]:
+
     match_lookup = _build_match_lookup(problem)
-    expected_ids = set(match_lookup.keys())
+    expected_ids = list(match_lookup.keys())
+    expected_set = set(expected_ids)
 
-    # Remove duplicates (keep first occurrence)
+    # --- Stage 1: structural validity -------------------------------------
+    source = chromosome if isinstance(chromosome, (list, tuple)) else []
+    original_report = validate(source, instance)
+    completion_budget = _MAX_REPAIR_EVALUATIONS
     seen: set = set()
-    unique_genes: List[Dict[str, Any]] = []
-    for gene in chromosome:
-        mid = gene["match_id"]
-        if mid not in seen and mid in expected_ids:
+    genes: List[Dict[str, Any]] = []
+    for gene in source:
+        if not isinstance(gene, dict):
+            continue
+        mid = gene.get("match_id")
+        if mid in expected_set and mid not in seen:
             seen.add(mid)
-            unique_genes.append(gene)
+            match = match_lookup[mid]
+            round_id = match.get("round", match.get("round_id"))
+            if instance.fixed_rounds:
+                round_id = instance.matches[mid].round_id
+            allowed_dates = (round_dates[round_id] if round_id in round_dates
+                             else problem["dates"])
+            date_value = str(gene.get("date"))
+            slot_id = gene.get("slot_id")
+            venue_id = gene.get("venue_id")
+            if (date_value not in {str(day) for day in allowed_dates}
+                    or slot_id not in {slot["slot_id"] for slot in problem["slots"]}
+                    or venue_id not in {venue["venue_id"] for venue in problem["venues"]}):
+                normalized = _smart_random_assignment(match, problem, round_dates)
+            else:
+                normalized = create_match_dictionary(
+                    match, round_id, date_value, slot_id, venue_id
+                )
+            genes.append(normalized)
 
-    # Restore missing matches
-    missing = expected_ids - seen
-    for mid in missing:
+    for mid in expected_ids:
+        if mid in seen:
+            continue
         match = match_lookup[mid]
-        gene = _smart_random_assignment(match, problem, round_dates)
-        unique_genes.append(gene)
+        if original_report["status"] != "valid":
+            genes.append(_smart_random_assignment(match, problem, round_dates))
+            seen.add(mid)
+            continue
 
-    # Ensure correct round membership (preserve fixed rounds)
+        partial_report = validate(genes, instance)
+        original_daily = _daily_limit_report(
+            source, max_matches_per_team_per_day
+        )
+        partial_daily = _daily_limit_report(
+            genes, max_matches_per_team_per_day
+        )
+        template = _smart_random_assignment(match, problem, round_dates)
+        allowed_placements = _candidate_placements(template, problem, round_dates)
+        completion = None
+        for date_value, slot_id, venue_id in allowed_placements:
+            if completion_budget <= 0:
+                break
+            completion_budget -= 1
+            candidate = copy.deepcopy(genes)
+            candidate.append(create_match_dictionary(
+                match, template.get("round"), date_value, slot_id, venue_id
+            ))
+            candidate_report = validate(candidate, instance)
+            candidate_daily = _daily_limit_report(
+                candidate, max_matches_per_team_per_day
+            )
+            if candidate_report["status"] != "valid":
+                continue
+            if candidate_report["H1"] >= partial_report["H1"]:
+                continue
+            if any(candidate_report[f"H{i}"] > min(
+                    original_report[f"H{i}"], partial_report[f"H{i}"])
+                   for i in range(2, 7)):
+                continue
+            if candidate_report["H6_shortfall_hours"] > min(
+                    original_report["H6_shortfall_hours"],
+                    partial_report["H6_shortfall_hours"]):
+                continue
+            if candidate_daily["violation_count"] > min(
+                    original_daily["violation_count"],
+                    partial_daily["violation_count"]):
+                continue
+            completion = candidate
+            break
+        if completion is None:
+            reason = ("repair evaluation budget exhausted" if completion_budget <= 0
+                      else "no safe placement exists")
+            raise ValueError(
+                f"Unable to restore missing match {mid!r}: {reason} without "
+                "increasing existing hard-constraint violations"
+            )
+        genes = completion
+        seen.add(mid)
+
     if instance.fixed_rounds:
-        for gene in unique_genes:
-            mid = gene["match_id"]
-            if mid in instance.matches:
-                expected_round = instance.matches[mid].round_id
-                if expected_round is not None:
-                    gene["round"] = expected_round
+        for gene in genes:
+            match = instance.matches.get(gene["match_id"])
+            if match is not None and match.round_id is not None:
+                gene["round"] = match.round_id
 
-    # Ensure round dates are respected
     if instance.round_dates_fixed and instance.round_dates:
-        for gene in unique_genes:
-            round_id = gene.get("round")
-            if round_id and round_id in instance.round_dates:
-                allowed = {d.isoformat() for d in instance.round_dates[round_id]}
-                if str(gene.get("date", "")) not in allowed:
-                    gene["date"] = random.choice(sorted(allowed))
+        for gene in genes:
+            allowed = instance.round_dates.get(gene.get("round"))
+            if not allowed:
+                continue
+            allowed_iso = {d.isoformat() for d in allowed}
+            if str(gene.get("date")) not in allowed_iso:
+                gene["date"] = random.choice(sorted(allowed_iso))
 
-    return unique_genes
+    # An invalid official report has no comparable H1-H6 baseline. Keep the
+    # structurally normalized result for diagnosis, but do not relocate it.
+    if validate(genes, instance)["status"] != "valid":
+        return genes
+
+    # --- Stage 2: hard-constraint feasibility -----------------------------
+    return _repair_hard_constraints(
+        genes, problem, instance, round_dates,
+        max_matches_per_team_per_day=max_matches_per_team_per_day,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -588,7 +1155,10 @@ def run_ga(problem: Dict[str, Any], instance,
     if config.verbose:
         print(f"[GA] Initializing population (size={config.population_size})...")
 
-    population = initialize_population(problem, instance, config, dataset_folder)
+    population = initialize_population(
+        problem, instance, config, dataset_folder,
+        config.max_matches_per_team_per_day,
+    )
 
     # ---- 2. Track global best ----
     global_best = min(population)
@@ -639,10 +1209,15 @@ def run_ga(problem: Dict[str, Any], instance,
             child_chrom = mutate(child_chrom, problem, round_dates, config.mutation_prob)
 
             # Repair
-            child_chrom = repair(child_chrom, problem, instance, round_dates)
+            child_chrom = repair(
+                child_chrom, problem, instance, round_dates,
+                config.max_matches_per_team_per_day,
+            )
 
             # Evaluate
-            child = evaluate(child_chrom, instance)
+            child = evaluate(
+                child_chrom, instance, config.max_matches_per_team_per_day
+            )
             offspring.append(child)
 
         # Build next generation

@@ -267,6 +267,12 @@ def _validate_ga_values(cfg: GAConfig) -> None:
         raise InvalidConfigurationError("random_seed must be an integer.")
     if not isinstance(cfg.verbose, bool):
         raise InvalidConfigurationError("verbose must be a bool.")
+    if (cfg.max_matches_per_team_per_day is not None
+            and (not _is_int(cfg.max_matches_per_team_per_day)
+                 or cfg.max_matches_per_team_per_day < 1)):
+        raise InvalidConfigurationError(
+            "max_matches_per_team_per_day must be None or an integer >= 1."
+        )
 
 
 def _validate_ma_values(cfg: MAConfig) -> None:
@@ -721,12 +727,26 @@ def run_genetic_algorithm(
             f"{evaluation['hard_constraints'].get('errors')}"
         )
 
+    daily_limit = (ga_result.best_individual.fitness_result or {}).get(
+        "application_constraints", {}
+    )
+    feasible = evaluation["feasible"] and (
+        daily_limit.get("violation_count", 0) == 0
+    )
+    metrics = {"generations_run": ga_result.generations_run}
+    if daily_limit.get("enabled"):
+        metrics.update({
+            "max_matches_per_team_per_day_limit": daily_limit["limit"],
+            "max_matches_per_team_per_day_observed": daily_limit["maximum_observed"],
+            "max_matches_per_team_per_day_violations": daily_limit["violation_count"],
+        })
+
     return AlgorithmExecutionResult(
         algorithm_name="GeneticAlgorithm",
         succeeded=True,
         best_schedule=ga_result.best_schedule,
         fitness=evaluation["fitness"],
-        feasible=evaluation["feasible"],
+        feasible=feasible,
         hard_constraints=evaluation["hard_constraints"],
         soft_penalty=evaluation["soft_penalty"],
         soft_components=evaluation["soft_components"],
@@ -734,7 +754,7 @@ def run_genetic_algorithm(
         execution_time=ga_result.execution_time,
         optimization_history=_serialize_history(ga_result.history),
         algorithm_config=asdict(cfg),
-        metrics={"generations_run": ga_result.generations_run},
+        metrics=metrics,
         raw_result=ga_result,
     )
 
