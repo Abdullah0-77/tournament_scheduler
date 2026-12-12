@@ -1,0 +1,14 @@
+{
+  "tournament_format": "single_round_robin",
+  "num_teams": 8,
+  "num_venues": 4,
+  "num_slots_per_day": 4,
+  "num_matches": 28,
+  "num_rounds": 7,
+  "calendar_span_days": 15,
+  "minimum_rest_hours": 24,
+  "match_duration_minutes": 90,
+  "rounds_fixed": true,
+  "preference_evaluation": "per_team_match",
+  "timezone": null
+}
