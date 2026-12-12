@@ -1,0 +1,118 @@
+/* ==========================================================================
+   TournaPro – application styles
+   Colours, radius and widget borders come from .streamlit/config.toml.
+   This file only covers what the theme cannot: page width, header, step
+   indicator, a few state-dependent highlights and small text helpers.
+   Selectors use public hooks only: st.container(key=...) -> .st-key-<key>
+   and a handful of stable data-testid attributes.
+   ========================================================================== */
+
+:root {
+  --accent: #1f5fa8;
+  --accent-soft: #e8f0fa;
+  --text: #1c2430;
+  --muted: #647083;
+  --line: #d9dee5;
+  --line-soft: #e8ebef;
+  --ok: #1d7a4d;
+  --ok-soft: #e6f4ec;
+  --warn: #92600a;
+  --warn-soft: #fbf1dc;
+  --err: #b42f2f;
+  --err-soft: #fbeaea;
+}
+
+/* ---- Page chrome ------------------------------------------------------- */
+#MainMenu, footer, [data-testid="stHeader"], [data-testid="stDecoration"],
+[data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none !important; }
+
+[data-testid="stMainBlockContainer"] { max-width: 1120px; padding: 1.25rem 1.5rem 4rem; }
+h1 { font-size: 1.6rem !important; font-weight: 600 !important; letter-spacing: -.01em; padding: 0 !important; }
+h2 { font-size: 1.15rem !important; font-weight: 600 !important; padding: 0 !important; }
+h3 { font-size: 1rem !important; font-weight: 600 !important; padding: .25rem 0 0 !important; }
+
+/* ---- Header ------------------------------------------------------------ */
+.st-key-app_header { border-bottom: 1px solid var(--line); padding-bottom: .6rem; margin-bottom: .75rem; }
+.st-key-nav_brand button { padding: 0; min-height: 0; }
+.st-key-nav_brand button p { font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
+.st-key-nav_brand button p span { color: var(--accent); }
+.header-tournament { text-align: right; font-size: .85rem; color: var(--muted); }
+.header-tournament b { color: var(--text); font-weight: 600; }
+
+/* ---- Step indicator (Setup → Finalize) --------------------------------- */
+.st-key-stepper { border-bottom: 1px solid var(--line); margin-bottom: 1.25rem; padding-bottom: .15rem; }
+.st-key-stepper button { min-height: 2.25rem; padding: 0 .25rem; border-radius: 0; border-bottom: 2px solid transparent; width: 100%; justify-content: flex-start; }
+.st-key-stepper button p { font-size: .85rem; color: var(--muted); }
+.st-key-stepper [class*="st-key-step_current_"] button { border-bottom-color: var(--accent); }
+.st-key-stepper [class*="st-key-step_current_"] button p { color: var(--text); font-weight: 600; }
+.st-key-stepper [class*="st-key-step_done_"] button p { color: var(--text); }
+.st-key-stepper [class*="st-key-step_done_"] button span[data-testid="stIconMaterial"] { color: var(--ok); }
+.st-key-stepper button:disabled { opacity: .55; }
+
+/* ---- Setup side steps -------------------------------------------------- */
+.st-key-side_steps { gap: .15rem; }
+.st-key-side_steps button { width: 100%; justify-content: flex-start; padding: .35rem .6rem; min-height: 2rem; border-radius: 6px; }
+.st-key-side_steps button p { font-size: .9rem; color: var(--muted); }
+.st-key-side_steps [class*="st-key-side_active_"] button { background: var(--accent-soft); }
+.st-key-side_steps [class*="st-key-side_active_"] button p { color: var(--accent); font-weight: 600; }
+.st-key-side_steps [class*="st-key-side_complete_"] button p { color: var(--text); }
+.st-key-side_steps [class*="st-key-side_complete_"] button span[data-testid="stIconMaterial"] { color: var(--ok); }
+.side-title { font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: .25rem 0 .5rem; }
+
+/* ---- Page header & text helpers ---------------------------------------- */
+.page-header { margin-bottom: 1rem; }
+.page-header .step-label { font-size: .8rem; color: var(--muted); margin-bottom: .15rem; }
+.page-header p { color: var(--muted); font-size: .95rem; margin: .25rem 0 0; max-width: 46rem; }
+.muted { color: var(--muted); font-size: .85rem; }
+.row-title { font-weight: 600; font-size: .95rem; line-height: 1.3; }
+.row-sub { color: var(--muted); font-size: .82rem; line-height: 1.35; }
+.section-label { font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 1rem 0 .25rem; }
+
+/* ---- Status tags (used sparingly, in tables/rows) ----------------------- */
+.tag { display: inline-block; padding: .1rem .5rem; border-radius: 4px; font-size: .75rem; font-weight: 600; line-height: 1.5; background: #eef0f3; color: var(--muted); }
+.tag-ok { background: var(--ok-soft); color: var(--ok); }
+.tag-warn { background: var(--warn-soft); color: var(--warn); }
+.tag-err { background: var(--err-soft); color: var(--err); }
+
+/* ---- Key/value summary list -------------------------------------------- */
+.kv { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-bottom: 1px solid var(--line-soft); font-size: .9rem; }
+.kv:last-child { border-bottom: 0; }
+.kv span { color: var(--muted); }
+.kv b { font-weight: 600; text-align: right; }
+
+/* ---- List rows (teams, venues, checks) --------------------------------- */
+/* Panels that hold stacked rows use a tight gap so rows read as a list */
+.st-key-panel_roster, .st-key-panel_venues, .st-key-prefs, .st-key-panel_constraints, .st-key-panel_checklist { gap: .4rem; }
+[class*="st-key-row_"] { border-bottom: 1px solid var(--line-soft); padding: .2rem 0; }
+[class*="st-key-row_"]:last-of-type { border-bottom: 0; }
+[class*="st-key-row_"] button { min-height: 2rem; }
+.row-head { font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: .35rem; }
+
+/* ---- Selected algorithm / schedule option ------------------------------ */
+[class*="st-key-algo_sel_"] { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent); background: #fbfdff; }
+.algo-points { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .85rem; }
+
+/* ---- Availability grid -------------------------------------------------- */
+.st-key-avail_grid [data-testid="stHorizontalBlock"] { gap: .35rem; }
+.st-key-avail_grid button { min-height: 2rem; padding: 0; width: 100%; font-size: .85rem; }
+[class*="st-key-av_0_"] button { background: var(--ok-soft); border-color: #bfe0cd; color: var(--ok); }
+[class*="st-key-av_1_"] button { background: var(--accent-soft); border-color: #bcd2ec; color: var(--accent); }
+[class*="st-key-av_2_"] button { background: var(--err-soft); border-color: #efc4c4; color: var(--err); }
+.avail-head { font-size: .75rem; color: var(--muted); text-align: center; }
+.avail-label { font-size: .85rem; }
+
+/* ---- Compact widgets ----------------------------------------------------- */
+[data-testid="stMetric"] { padding: .25rem 0; }
+[data-testid="stMetricLabel"] p { font-size: .8rem; color: var(--muted); }
+[data-testid="stMetricValue"] { font-size: 1.6rem; font-weight: 600; }
+.stButton > button, .stDownloadButton > button { font-weight: 500; }
+
+/* ---- Responsive ---------------------------------------------------------- */
+@media (max-width: 760px) {
+  [data-testid="stMainBlockContainer"] { padding: 1rem .75rem 3rem; }
+  .st-key-stepper [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; overflow-x: auto; }
+  .st-key-stepper [data-testid="stColumn"] { min-width: 6.5rem; }
+  .st-key-avail_grid [data-testid="stHorizontalBlock"] { overflow-x: auto; flex-wrap: nowrap; }
+  .st-key-avail_grid [data-testid="stColumn"] { min-width: 3rem; }
+  .header-tournament { text-align: left; }
+}
