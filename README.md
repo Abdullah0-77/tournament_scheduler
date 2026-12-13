@@ -92,7 +92,7 @@ unfixed by default, so date assignments can produce H2 and H6 violations.
 
 ### Configuration notes for team agreement
 
-- `tournament_scheduler-main/dataset/config.json` sets `rounds_fixed: true` for the supplied 18-team benchmark;
+- `dataset/config.json` sets `rounds_fixed: true` for the supplied 18-team benchmark;
   fixed-round mismatches are invalid candidates because H1–H6 define no separate
   round-violation counter. Generated/custom instances must set this field explicitly.
 - The source preferences identify a team, not a match. The named setting

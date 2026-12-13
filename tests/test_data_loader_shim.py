@@ -4,11 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-BACKEND_DIR = REPOSITORY_ROOT / "tournament_scheduler-main"
-CANONICAL_LOADER = BACKEND_DIR / "data_loader.py"
+CANONICAL_LOADER = REPOSITORY_ROOT / "data_loader.py"
 
 
 def _run_isolated_import(source: str) -> None:
@@ -36,7 +33,7 @@ assert sys.modules["data_loader"] is data_loader
 assert callable(data_loader.load_dataset)
 assert callable(data_loader.validate_dataset)
 assert data_loader.CSV_FILES
-assert data_loader.DEFAULT_DATASET_DIR == Path({str(BACKEND_DIR / "dataset")!r})
+assert data_loader.DEFAULT_DATASET_DIR == Path({str(REPOSITORY_ROOT / "dataset")!r})
 assert callable(data_loader.resolve_dataset_folder)
 """
 
@@ -45,15 +42,7 @@ def test_import_from_repository_root_uses_canonical_loader() -> None:
     _run_isolated_import(_canonical_loader_assertions())
 
 
-def test_backend_directory_first_on_sys_path_uses_canonical_loader() -> None:
-    source = f"""
-import sys
-sys.path.insert(0, {str(BACKEND_DIR)!r})
-""" + _canonical_loader_assertions()
-    _run_isolated_import(source)
-
-
-def test_root_shim_then_backend_path_preserves_single_module_identity() -> None:
+def test_root_import_preserves_single_module_identity() -> None:
     source = f"""
 from pathlib import Path
 import data_loader
@@ -62,7 +51,6 @@ import sys
 first_import = data_loader
 canonical = Path({str(CANONICAL_LOADER)!r}).resolve()
 assert Path(first_import.__file__).resolve() == canonical
-sys.path.insert(0, {str(BACKEND_DIR)!r})
 import data_loader as second_import
 
 assert first_import is second_import

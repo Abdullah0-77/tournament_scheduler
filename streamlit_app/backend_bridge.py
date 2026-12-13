@@ -26,10 +26,8 @@ from typing import Any
 
 import pandas as pd
 
-# The backend lives next to the Streamlit app inside the canonical New GUI
-# project, so the path is resolved relatively and never points at a copy of the
-# project (Old GUI, duplicate extractions, ...).
-_BACKEND_DIR = (Path(__file__).resolve().parent.parent / "tournament_scheduler-main").resolve()
+# The backend lives at the project root alongside the Streamlit app.
+_BACKEND_DIR = Path(__file__).resolve().parent.parent.resolve()
 
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))

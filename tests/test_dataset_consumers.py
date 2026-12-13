@@ -29,6 +29,6 @@ def test_analysis_notebook_uses_backend_datasets_and_keeps_project_outputs() -> 
     benchmark_cell = next(source for source in code_cells if "dataset_folder = BACKEND_ROOT" in source)
     output_cell = next(source for source in code_cells if "RESULTS_DIR = ROOT" in source)
 
-    assert _assigned_expression(path_cell, "BACKEND_ROOT") == "ROOT / 'tournament_scheduler-main'"
+    assert _assigned_expression(path_cell, "BACKEND_ROOT") == "ROOT"
     assert _assigned_expression(benchmark_cell, "dataset_folder") == "BACKEND_ROOT / folder"
     assert _assigned_expression(output_cell, "RESULTS_DIR") == "ROOT / 'outputs' / 'analysis'"

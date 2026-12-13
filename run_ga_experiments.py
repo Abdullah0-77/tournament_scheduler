@@ -1,23 +1,36 @@
-"""Compatibility shim (entry point).
-
-The canonical experiment runner lives in the bundled backend at
-``tournament_scheduler-main/run_ga_experiments.py``. ``python
-run_ga_experiments.py`` still works unchanged; this shim contains no logic of its
-own and simply runs the canonical entry point.
 """
-from __future__ import annotations
+Run GA experiments on all benchmark instances (8, 12, 18 teams).
 
-import importlib.util
-import sys
-from pathlib import Path
+Usage:
+    python run_ga_experiments.py
+"""
 
-_CANONICAL = Path(__file__).resolve().parent / "tournament_scheduler-main" / "run_ga_experiments.py"
+from genetic_algorithm import run_all_experiments
 
-_spec = importlib.util.spec_from_file_location("_tsm_run_ga_experiments", _CANONICAL)
-_module = importlib.util.module_from_spec(_spec)
-sys.modules["_tsm_run_ga_experiments"] = _module
-_spec.loader.exec_module(_module)
+
+def main():
+    results = run_all_experiments(
+        output_dir="outputs",
+        seeds=[42, 123, 456],
+        config_overrides={
+            "verbose": True,
+        },
+    )
+
+    print("\n" + "=" * 70)
+    print("EXPERIMENT SUMMARY")
+    print("=" * 70)
+
+    for r in results:
+        feas = "FEASIBLE" if r.get("feasible") else "INFEASIBLE"
+        fit = r.get("best_fitness")
+        fit_str = f"{fit:.6f}" if fit is not None and fit != float("inf") else "N/A"
+        print(f"  {r['instance_id']:>25s} | {feas:>10s} | fitness={fit_str:>12s} | "
+              f"HV={r.get('hard_violations', '?'):>4} | "
+              f"time={r.get('execution_time', 0):.1f}s")
+
+    print("\nDone.")
 
 
 if __name__ == "__main__":
-    _module.main()
+    main()

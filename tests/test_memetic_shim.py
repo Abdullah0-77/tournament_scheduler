@@ -5,9 +5,8 @@ import sys
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-BACKEND_DIR = REPOSITORY_ROOT / "tournament_scheduler-main"
-CANONICAL_MA = BACKEND_DIR / "memetic_algorithm.py"
-CANONICAL_RUNNER = BACKEND_DIR / "run_ma_experiments.py"
+CANONICAL_MA = REPOSITORY_ROOT / "memetic_algorithm.py"
+CANONICAL_RUNNER = REPOSITORY_ROOT / "run_ma_experiments.py"
 
 
 def _run_isolated(source: str) -> None:
@@ -45,10 +44,9 @@ assert canonical_modules == [memetic_algorithm]
 """
 
 
-def test_root_first_ma_import_delegates_to_canonical_module() -> None:
+def test_ma_import_resolves_to_project_module() -> None:
     source = _canonical_ma_assertions() + f"""
 first_import = memetic_algorithm
-sys.path.insert(0, {str(BACKEND_DIR)!r})
 import memetic_algorithm as second_import
 
 assert first_import is second_import
@@ -57,25 +55,14 @@ assert sys.modules["memetic_algorithm"] is first_import
     _run_isolated(source)
 
 
-def test_backend_first_ma_import_uses_canonical_module() -> None:
-    source = f"""
-import sys
-sys.path.insert(0, {str(BACKEND_DIR)!r})
-""" + _canonical_ma_assertions()
-    _run_isolated(source)
-
-
-def test_root_runner_delegates_and_forwards_patience_without_running_ma() -> None:
+def test_project_runner_forwards_patience_without_running_ma() -> None:
     source = f"""
 from pathlib import Path
-import run_ma_experiments as root_runner
+import run_ma_experiments as runner
 import sys
 
-backend = Path({str(BACKEND_DIR)!r}).resolve()
 canonical_runner = Path({str(CANONICAL_RUNNER)!r}).resolve()
-runner = root_runner._module
 assert Path(runner.__file__).resolve() == canonical_runner
-assert sys.path[0] == str(backend)
 
 calls = []
 runner.run_all_ma_experiments = lambda *args, **kwargs: calls.append((args, kwargs))

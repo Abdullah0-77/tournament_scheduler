@@ -16,7 +16,7 @@ from scheduling.attainable_range import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND_ROOT = ROOT / "tournament_scheduler-main"
+BACKEND_ROOT = ROOT
 
 
 def _benchmark():

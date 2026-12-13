@@ -2,7 +2,7 @@
 
 ## Overview
 
-`backend_api.py` provides a clean, Streamlit-independent Python integration layer over the existing TournaPro scheduling engine inside `tournament_scheduler-main/`.
+`backend_api.py` provides a clean, Streamlit-independent Python integration layer over the TournaPro scheduling engine at the project root.
 
 Design principles:
 - **Zero algorithm duplication**: All scheduling runs delegate directly to `greedy_baseline.generate_greedy_schedule`, `genetic_algorithm.run_ga`, and `memetic_algorithm.run_ma`.
@@ -171,4 +171,4 @@ Convenience wrapper calling both `scheduling.validate` and `scheduling.fitness` 
    - `streamlit_app/data.py` and `streamlit_app/views/generate.py` currently use static seed data and a simulated progress loop (`time.sleep`), with no backend calls.
    - `streamlit_app/views/upload.py` currently parses a single CSV (or a ZIP containing one CSV), whereas the Backend dataset schema requires 7 CSV files plus `config.json`.
    - `streamlit_app/views/settings.py` defines UI parameters (`s_pop`, `s_gen`, `s_mut`, `s_local`, and four objective weights `w_rest`, `w_venue`, `w_slot`, `w_compact`) that will need explicit Phase 2 mapping to `GAConfig`/`MAConfig` (`mutation_prob = s_mut / 100.0`, `ls_evals_per_generation`, etc.) and the backend's three soft objectives (`S1`, `S2`, `S3`).
-   - Calling `backend_api` from `streamlit_app/` requires adding `tournament_scheduler-main/` to `sys.path`; `backend_api` handles relative dataset path resolution automatically regardless of CWD.
+   - Calling `backend_api` from `streamlit_app/` requires adding the project root to `sys.path`; `backend_api` handles relative dataset path resolution automatically regardless of CWD.

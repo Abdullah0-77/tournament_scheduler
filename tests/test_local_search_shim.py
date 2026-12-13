@@ -5,8 +5,7 @@ import sys
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-BACKEND_DIR = REPOSITORY_ROOT / "tournament_scheduler-main"
-CANONICAL_MODULE = BACKEND_DIR / "local_search.py"
+CANONICAL_MODULE = REPOSITORY_ROOT / "local_search.py"
 
 
 def _run_isolated_import(source: str) -> None:
@@ -50,15 +49,7 @@ def test_import_from_repository_root_uses_canonical_module() -> None:
     _run_isolated_import(_canonical_module_assertions())
 
 
-def test_backend_directory_first_on_sys_path_uses_canonical_module() -> None:
-    source = f"""
-import sys
-sys.path.insert(0, {str(BACKEND_DIR)!r})
-""" + _canonical_module_assertions()
-    _run_isolated_import(source)
-
-
-def test_root_shim_preserves_module_identity_and_canonical_resolution() -> None:
+def test_root_module_preserves_identity_and_canonical_resolution() -> None:
     source = f"""
 from pathlib import Path
 import local_search
@@ -67,7 +58,6 @@ import sys
 first_import = local_search
 canonical = Path({str(CANONICAL_MODULE)!r}).resolve()
 assert Path(first_import.__file__).resolve() == canonical
-sys.path.insert(0, {str(BACKEND_DIR)!r})
 import local_search as second_import
 
 assert first_import is second_import

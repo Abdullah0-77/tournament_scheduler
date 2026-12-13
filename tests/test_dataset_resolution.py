@@ -23,7 +23,7 @@ from data_loader import (
 )
 
 
-REPOSITORY_ROOT = BACKEND_ROOT.parent
+REPOSITORY_ROOT = BACKEND_ROOT
 
 
 class _StopAfterDatasetResolution(Exception):

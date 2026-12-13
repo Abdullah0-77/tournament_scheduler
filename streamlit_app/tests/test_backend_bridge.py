@@ -17,7 +17,7 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parents[1]
 PROJECT_DIR = APP_DIR.parent
-NEW_BACKEND = (PROJECT_DIR / "tournament_scheduler-main").resolve()
+NEW_BACKEND = PROJECT_DIR.resolve()
 BASELINE_BACKEND = Path(r"P:\L3_S1\AI\TournaPro_Audit\Original_Baseline\tournament_scheduler-main")
 
 if str(APP_DIR) not in sys.path:

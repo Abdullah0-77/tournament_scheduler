@@ -20,7 +20,7 @@ from greedy_baseline import generate_greedy_schedule
 from problem_model import build_problem
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND_ROOT = ROOT / "tournament_scheduler-main"
+BACKEND_ROOT = ROOT
 DATASET_DIR = BACKEND_ROOT / "dataset"
 
 
