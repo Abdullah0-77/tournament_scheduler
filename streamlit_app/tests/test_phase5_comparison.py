@@ -27,6 +27,8 @@ import backend_bridge  # noqa: E402
 from views.comparison import _best_columns, _render_cell, build_comparison  # noqa: E402
 
 UNAVAILABLE = backend_bridge.UNAVAILABLE
+HARD_LABELS = backend_bridge.HARD_CONSTRAINT_LABELS
+TOTAL_HARD = "Total hard-constraint violations"
 COMPARISON_PAGE = APP_DIR / "views" / "comparison.py"
 
 GREEDY = "GreedyBaseline"
@@ -229,7 +231,7 @@ class Phase5ComparisonTests(unittest.TestCase):
         soft = _row_index(frame, "Soft penalty")
         self.assertFalse(any(idx == soft for idx, _ in best))
         # Two genuine zeros tie, so both are the better value — zeros are not lost.
-        h = _row_index(frame, "Hard violations (H_total)")
+        h = _row_index(frame, TOTAL_HARD)
         self.assertTrue(_highlighted(best, h, L_GREEDY))
         self.assertTrue(_highlighted(best, h, L_GA))
 
@@ -243,7 +245,7 @@ class Phase5ComparisonTests(unittest.TestCase):
         self.assertEqual(rows["Feasible"][L_GREEDY], "No")
         self.assertEqual(rows["Fitness"][L_GREEDY], "12.5")
         self.assertEqual(rows["Soft penalty"][L_GREEDY], "3.25")
-        self.assertEqual(rows["Hard violations (H_total)"][L_GREEDY], "1")
+        self.assertEqual(rows[TOTAL_HARD][L_GREEDY], "1")
         self.assertEqual(rows["Execution time (s)"][L_GREEDY], "2.5")
 
     def test_08b_render_cell_reports_boolean_and_missing_honestly(self):  # Test 7
@@ -260,20 +262,22 @@ class Phase5ComparisonTests(unittest.TestCase):
         record = _record([GREEDY], {GREEDY: _result(GREEDY, h_total=3, hard_extra=hard)})
         rows = _rows(build_comparison(record)[0])
 
+        # The backend's internal H-codes stay the data keys, but every reported
+        # constraint is shown under its descriptive name.
         for key in ("H1", "H2", "H3", "H4", "H5", "H6"):
-            self.assertIn(key, rows, f"{key} present in the result must be shown")
-        self.assertEqual(rows["H2"][L_GREEDY], "1")
-        self.assertEqual(rows["H6"][L_GREEDY], "2")
-        self.assertEqual(rows["Hard violations (H_total)"][L_GREEDY], "3")
+            self.assertIn(HARD_LABELS[key], rows, f"{key} present in the result must be shown")
+        self.assertEqual(rows[HARD_LABELS["H2"]][L_GREEDY], "1")
+        self.assertEqual(rows[HARD_LABELS["H6"]][L_GREEDY], "2")
+        self.assertEqual(rows[TOTAL_HARD][L_GREEDY], "3")
 
     def test_09b_unreported_hard_keys_are_absent(self):  # Test 8
         # Only H1 is reported anywhere: the other keys must not appear as rows.
         record = _record([GREEDY], {GREEDY: _result(GREEDY, hard_extra={"H_total": 1, "H1": 1})})
         rows = _rows(build_comparison(record)[0])
 
-        self.assertIn("H1", rows)
+        self.assertIn(HARD_LABELS["H1"], rows)
         for key in ("H2", "H3", "H4", "H5", "H6"):
-            self.assertNotIn(key, rows)
+            self.assertNotIn(HARD_LABELS[key], rows)
 
     # --- 9: no ranking with missing or incomparable values -------------------
 

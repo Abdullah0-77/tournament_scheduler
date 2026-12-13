@@ -4,8 +4,9 @@ from __future__ import annotations
 import argparse
 import random
 import statistics
-from pathlib import Path
 from typing import Any
+
+from data_loader import DEFAULT_DATASET_DIR, resolve_dataset_folder
 
 from .constraints import validate
 from .fitness import DEFAULT_WEIGHTS
@@ -76,12 +77,15 @@ def sensitivity_report(instance: Instance, reference: list[dict[str, Any]],
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", default="dataset", help="folder containing instance CSV files")
+    parser.add_argument("--dataset", default=str(DEFAULT_DATASET_DIR),
+                        help="dataset directory; relative paths use the canonical backend root, "
+                             "not the current working directory")
     parser.add_argument("--count", type=int, default=100, help="number of random feasible schedules")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    instance = load_instance(args.dataset)
-    reference_path = Path(args.dataset) / "feasible_schedule.csv"
+    folder = resolve_dataset_folder(args.dataset)
+    instance = load_instance(folder)
+    reference_path = folder / "feasible_schedule.csv"
     if not reference_path.is_file():
         raise FileNotFoundError(f"Missing benchmark schedule: {reference_path}")
     import csv

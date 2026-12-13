@@ -27,33 +27,29 @@ NON_EMPTY_TABLES = (
 )
 
 
-def resolve_dataset_folder(folder: str | Path | None = "dataset") -> Path:
-    """Resolve a dataset directory path predictably across working directories."""
+def resolve_dataset_path(folder: str | Path | None = None) -> Path:
+    """Resolve defaults to the bundled dataset and relative paths from the backend root."""
     if folder is None:
-        resolved = DEFAULT_DATASET_DIR
-    else:
-        if isinstance(folder, str) and not folder.strip():
-            raise ValueError("Dataset folder path must not be empty.")
-        candidate = Path(folder)
-        if candidate.is_absolute() or candidate.exists():
-            resolved = candidate
-        else:
-            bundled = BACKEND_ROOT / candidate
-            if bundled.exists():
-                resolved = bundled
-            else:
-                raise FileNotFoundError(
-                    f"Dataset directory not found: '{candidate}' (also checked '{bundled}')."
-                )
+        return DEFAULT_DATASET_DIR.resolve()
+    if isinstance(folder, str) and not folder.strip():
+        raise ValueError("Dataset folder path must not be empty.")
+    candidate = Path(folder)
+    if candidate.is_absolute():
+        return candidate.resolve()
+    return (BACKEND_ROOT / candidate).resolve()
 
+
+def resolve_dataset_folder(folder: str | Path | None = None) -> Path:
+    """Return an existing dataset directory; relative paths are backend-root-relative."""
+    resolved = resolve_dataset_path(folder)
     if not resolved.exists():
         raise FileNotFoundError(f"Dataset directory not found: '{resolved}'.")
     if not resolved.is_dir():
         raise NotADirectoryError(f"Dataset path is not a directory: '{resolved}'.")
-    return resolved.resolve()
+    return resolved
 
 
-def load_dataset(folder="dataset"):
+def load_dataset(folder: str | Path | None = None):
     folder = resolve_dataset_folder(folder)
 
     required_files = [f"{name}.csv" for name in CSV_FILES] + ["config.json"]

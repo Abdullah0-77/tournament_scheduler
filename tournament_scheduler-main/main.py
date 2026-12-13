@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Any, Mapping
 import pandas as pd
 
-from data_loader import load_dataset
+from data_loader import DEFAULT_DATASET_DIR, load_dataset
 from problem_model import build_problem
 from greedy_baseline import generate_greedy_schedule
 from scheduling import fitness, load_instance, validate
@@ -33,8 +33,8 @@ def main() -> None:
     print("================================")
 
     print("\n1. Loading dataset...")
-    data = load_dataset("dataset")
-    scoring_instance = load_instance("dataset")
+    data = load_dataset(DEFAULT_DATASET_DIR)
+    scoring_instance = load_instance(DEFAULT_DATASET_DIR)
     print("Dataset validation successful.")
 
     print("\n2. Building problem...")

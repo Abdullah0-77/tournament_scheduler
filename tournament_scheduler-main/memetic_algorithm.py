@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from data_loader import load_dataset
+from data_loader import load_dataset, resolve_dataset_folder, resolve_dataset_path
 from problem_model import build_problem
 from scheduling import fitness as official_fitness
 from scheduling import load_instance, validate
@@ -148,7 +148,7 @@ def _clone(ind: Individual) -> Individual:
 # ---------------------------------------------------------------------------
 
 def run_ma(problem: Dict[str, Any], instance, config: MAConfig = MAConfig(),
-           dataset_folder: str = "dataset") -> MAResult:
+           dataset_folder: str | Path | None = None) -> MAResult:
     random.seed(config.random_seed)
     round_dates = _get_round_dates(problem, instance)
     ctx = NeighborhoodContext(problem, instance, round_dates)
@@ -293,6 +293,7 @@ ALGORITHM_NAME = "MemeticAlgorithm"
 
 def run_ma_experiment(dataset_folder: str, instance_id: str, config: MAConfig,
                       output_dir: str = "outputs", save_per_run: bool = False) -> Dict[str, Any]:
+    dataset_folder = resolve_dataset_folder(dataset_folder)
     if config.verbose:
         print(f"\n{'=' * 60}\n[MA EXPERIMENT] Instance: {instance_id}\n{'=' * 60}")
     data = load_dataset(dataset_folder)
@@ -381,11 +382,12 @@ def run_all_ma_experiments(output_dir: str = "outputs", seeds: Optional[List[int
     official_rows: List[Dict[str, Any]] = []
 
     for bm in BENCHMARKS:
+        dataset_path = resolve_dataset_path(bm["folder"])
         if instances and bm["id"] not in instances:
             continue
-        if bm["folder"] != "dataset" and not Path(bm["folder"]).is_dir():
+        if bm["folder"] != "dataset" and not dataset_path.is_dir():
             print(f"\n[MA] Generating {bm['id']} benchmark dataset...")
-            generate_instance(bm["folder"], num_teams=bm["num_teams"], num_venues=bm["num_venues"],
+            generate_instance(str(dataset_path), num_teams=bm["num_teams"], num_venues=bm["num_venues"],
                               num_slots=4, num_days=bm["num_days"], start_date="2027-01-01")
         for seed in seeds:
             kwargs = dict(overrides)
@@ -393,7 +395,7 @@ def run_all_ma_experiments(output_dir: str = "outputs", seeds: Optional[List[int
             kwargs.setdefault("max_generations", bm["max_gen"])
             kwargs["random_seed"] = seed
             cfg = MAConfig(**kwargs)
-            res = run_ma_experiment(bm["folder"], f"{bm['id']}_seed{seed}{tag}", cfg,
+            res = run_ma_experiment(str(dataset_path), f"{bm['id']}_seed{seed}{tag}", cfg,
                                     output_dir, save_per_run)
             all_results.append(res)
             if "official_row" in res:

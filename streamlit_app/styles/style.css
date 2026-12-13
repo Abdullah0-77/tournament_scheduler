@@ -92,15 +92,6 @@ h3 { font-size: 1rem !important; font-weight: 600 !important; padding: .25rem 0 
 [class*="st-key-algo_sel_"] { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent); background: #fbfdff; }
 .algo-points { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .85rem; }
 
-/* ---- Availability grid -------------------------------------------------- */
-.st-key-avail_grid [data-testid="stHorizontalBlock"] { gap: .35rem; }
-.st-key-avail_grid button { min-height: 2rem; padding: 0; width: 100%; font-size: .85rem; }
-[class*="st-key-av_0_"] button { background: var(--ok-soft); border-color: #bfe0cd; color: var(--ok); }
-[class*="st-key-av_1_"] button { background: var(--accent-soft); border-color: #bcd2ec; color: var(--accent); }
-[class*="st-key-av_2_"] button { background: var(--err-soft); border-color: #efc4c4; color: var(--err); }
-.avail-head { font-size: .75rem; color: var(--muted); text-align: center; }
-.avail-label { font-size: .85rem; }
-
 /* ---- Compact widgets ----------------------------------------------------- */
 [data-testid="stMetric"] { padding: .25rem 0; }
 [data-testid="stMetricLabel"] p { font-size: .8rem; color: var(--muted); }
@@ -112,7 +103,5 @@ h3 { font-size: 1rem !important; font-weight: 600 !important; padding: .25rem 0 
   [data-testid="stMainBlockContainer"] { padding: 1rem .75rem 3rem; }
   .st-key-stepper [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; overflow-x: auto; }
   .st-key-stepper [data-testid="stColumn"] { min-width: 6.5rem; }
-  .st-key-avail_grid [data-testid="stHorizontalBlock"] { overflow-x: auto; flex-wrap: nowrap; }
-  .st-key-avail_grid [data-testid="stColumn"] { min-width: 3rem; }
   .header-tournament { text-align: left; }
 }

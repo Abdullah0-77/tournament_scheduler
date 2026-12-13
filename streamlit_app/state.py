@@ -4,7 +4,7 @@ import datetime as dt
 import streamlit as st
 
 import backend_bridge
-from data import TEAMS_SEED
+from data import CREATE_STEPS, TEAMS_SEED
 
 DEFAULTS = {
     "page": "home",
@@ -21,7 +21,6 @@ DEFAULTS = {
                {"name": "Central Pavilion", "courts": 2, "hours": "09:00–20:00", "available": True}],
     "d_start": dt.date(2025, 6, 14), "d_end": dt.date(2025, 6, 15),
     "d_open": dt.time(9, 0), "d_close": dt.time(18, 0),
-    "avail": {},   # "r,c" -> 0 available / 1 preferred / 2 unavailable (defaults computed on first use)
     "pref_rest": 90, "pref_rest_on": True, "pref_max": 3, "pref_max_on": True,
     "pref_early": "High", "pref_early_on": True, "pref_venue": "Medium", "pref_venue_on": True,
     "preset": "Balanced",
@@ -57,9 +56,16 @@ DEFAULTS = {
 
 
 def init() -> None:
+    if "avail" in st.session_state:
+        # A session on the removed preview step should return to Dates, not finalize implicitly.
+        if st.session_state.get("setup_step") == 4:
+            st.session_state["setup_step"] = 3
+        del st.session_state["avail"]
+
     for k, v in DEFAULTS.items():
         if k not in st.session_state:
             st.session_state[k] = v if not isinstance(v, (list, dict)) else type(v)(v)
+    st.session_state["setup_step"] = max(0, min(st.session_state["setup_step"], len(CREATE_STEPS) - 1))
     # Streamlit discards widget state when a widget is not rendered on a run.
     # Re-assigning every key keeps values alive while the user moves between pages.
     for k in DEFAULTS:

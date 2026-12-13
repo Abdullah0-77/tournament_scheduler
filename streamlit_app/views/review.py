@@ -30,7 +30,6 @@ def _active_dataset_section() -> None:
         rows = [
             ("Source", summary["source"]),
             ("Name", summary["name"]),
-            ("Dataset key", summary["key"]),
             ("Teams", summary["num_teams"]),
             ("Matches", summary["num_matches"]),
             ("Venues", summary["num_venues"]),

@@ -19,7 +19,7 @@ Memetic Algorithm) through `backend_bridge.py`, which is the only module that im
   dataset. When the active dataset changes, those results are treated as stale and hidden. Missing values are
   shown as `Unavailable` and are never replaced with sample data or zeros.
 - Conflict counts, rest gaps and per-team match counts on Results/Final are recomputed from the schedule rows and
-  the current session preferences; they are UI checks and are not the authoritative backend H1–H6 metrics.
+  the current session preferences; they are UI checks and are not the authoritative backend hard-constraint metrics.
 - The uploaded dataset is parsed, validated, and activated for scheduling.
 
 ## Structure

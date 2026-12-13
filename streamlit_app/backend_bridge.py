@@ -201,6 +201,31 @@ ALGORITHM_LABELS: dict[str, str] = {
     "MemeticAlgorithm": "Memetic Algorithm",
 }
 
+# The backend reports hard constraints as H1-H6 and soft objectives as S1-S3
+# (see ``scheduling.constraints.validate`` and ``scheduling.objectives``). Those
+# codes stay the internal data keys everywhere; the GUI shows these descriptive
+# labels instead so users never see the raw identifiers.
+HARD_CONSTRAINT_LABELS: dict[str, str] = {
+    "H1": "Every match scheduled exactly once",
+    "H2": "No team plays two matches at the same time",
+    "H3": "No venue is double-booked at the same time",
+    "H4": "Matches only when both teams are available",
+    "H5": "Matches only when the venue is available",
+    "H6": "Minimum rest between a team's matches",
+}
+
+SOFT_COMPONENT_LABELS: dict[str, str] = {
+    "S1": "Rest fairness",
+    "S2": "Slot balance",
+    "S3": "Preference satisfaction",
+}
+
+# Hard-constraint evaluation status returned by the backend.
+HARD_STATUS_LABELS: dict[str, str] = {
+    "valid": "Evaluated",
+    "invalid_candidate": "Could not be evaluated",
+}
+
 # Frontend search controls (and their UI defaults) translated into backend
 # configuration below.
 _SEARCH_DEFAULTS = {"s_pop": 80, "s_gen": 120, "s_mut": 12, "s_local": 25}
@@ -712,27 +737,11 @@ def _venue_minutes(hours: str) -> tuple[int, int]:
         return 0, 0
 
 
-# --- Availability handling ---------------------------------------------------
+# --- Team availability -------------------------------------------------------
 #
-# The Create wizard's Availability grid cannot be mapped onto the backend model:
-#   * its columns are fixed sample labels ("Sat 9" ... "Sun 15") that are NOT
-#     derived from the configured dates or the generated time slots, so a column
-#     cannot be resolved to a real (date, slot_id) pair;
-#   * it offers three states (available / preferred / unavailable), but
-#     ``team_availability`` is binary (``is_available`` 0/1) and "preferred"
-#     would require a concrete ``slot_id`` for ``preferences.csv``;
-#   * it only shows the first six teams and eight columns, leaving every other
-#     team/slot unspecified.
-# Inventing a mapping would write availability records the user never chose, so
-# customization is reported as unsupported and the grid is never translated into
-# dataset records. ``team_availability`` is emitted as all-available (no
-# restriction), which is neutral and implies no user-defined availability.
-AVAILABILITY_MAPPING_SUPPORTED = False
-AVAILABILITY_UNSUPPORTED_NOTE = (
-    "Team availability is not supported yet. The grid is a preview only and is never applied to the "
-    "dataset — every team is treated as available for every generated time slot, and only the venues' "
-    "opening hours (Venues step) restrict scheduling."
-)
+# The Create workflow does not collect team-availability restrictions. Its
+# generated team rows remain available for every slot; venue opening hours are
+# represented separately in venue_availability.
 
 
 def build_create_dataset(state: Any) -> tuple[dict[str, Any] | None, list[str]]:
@@ -749,11 +758,9 @@ def build_create_dataset(state: Any) -> tuple[dict[str, Any] | None, list[str]]:
       is never mapped onto an IANA zone, so ``config.timezone`` stays ``None``
       (timezone-free local clock) and the original label is preserved under
       ``config.timezone_label``.
-    * The Availability grid cannot be mapped onto the backend model (see
-      :data:`AVAILABILITY_MAPPING_SUPPORTED`), so it is never translated into
-      availability records. Teams are emitted as available for every generated
-      slot — no availability restriction is applied, and no record implies that
-      a user-defined availability was applied.
+    * The Create workflow does not collect team-availability restrictions.
+      Teams are therefore emitted as available for every generated slot, while
+      venue opening hours remain represented in venue-availability records.
     """
     errors: list[str] = []
 
@@ -811,10 +818,7 @@ def build_create_dataset(state: Any) -> tuple[dict[str, Any] | None, list[str]]:
             match_rows.append({"match_id": f"M{len(match_rows) + 1:03d}", "round": round_no,
                                "team_a": a, "team_b": b})
 
-    # Availability: every team is available for every generated slot (no
-    # restriction). The wizard's grid is intentionally NOT read here — see the
-    # Availability-handling note above — so no user-selected cell can produce a
-    # misleading record.
+    # No team-availability restrictions are collected by the Create workflow.
     team_avail_rows = [
         {"team_id": team_id, "date": day.isoformat(), "slot_id": slot["slot_id"], "is_available": 1}
         for team_id in team_ids for day in dates for slot in slots

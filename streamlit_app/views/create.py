@@ -11,9 +11,6 @@ FORMATS = ["Round robin", "Double round robin", "Group stage", "Knockout"]
 SUPPORTED_FORMAT = backend_bridge.SUPPORTED_CREATE_FORMAT
 TZ = ["UTC−05:00 Eastern Time", "UTC−06:00 Central Time", "UTC−08:00 Pacific Time"]
 LEVELS = ["High", "Medium", "Low"]
-# Fixed sample columns: not yet derived from the dates / slots configured in the "Dates and time slots" step.
-SLOT_LABELS = ["Sat 9", "Sat 11", "Sat 13", "Sat 15", "Sun 9", "Sun 11", "Sun 13", "Sun 15"]
-AV_SYMBOL = {0: "✓", 1: "★", 2: "×"}
 
 
 # ---- callbacks --------------------------------------------------------------
@@ -30,14 +27,6 @@ def _add_team() -> None:
 
 def _remove_team(i: int) -> None:
     st.session_state.teams = [t for x, t in enumerate(st.session_state.teams) if x != i]
-
-
-def _cycle(r: int, c: int, current: int) -> None:
-    st.session_state.avail[f"{r},{c}"] = (current + 1) % 3
-
-
-def _av_default(r: int, c: int) -> int:
-    return 2 if (r + c) % 11 == 0 else 1 if (r + c) % 7 == 0 else 0
 
 
 # ---- venue dialog -----------------------------------------------------------
@@ -154,30 +143,6 @@ def _dates() -> None:
         st.error(f"Capacity is too low: {total} slots for {need} matches. Add days, courts or longer daily hours.")
 
 
-def _availability() -> None:
-    teams = st.session_state.teams[:6]
-    supported = backend_bridge.AVAILABILITY_MAPPING_SUPPORTED
-    with st.container(border=True, key="panel_avail"):
-        if supported:
-            st.caption("Click a cell to cycle: available (✓) → preferred (★) → unavailable (×).")
-        else:
-            st.warning(backend_bridge.AVAILABILITY_UNSUPPORTED_NOTE)
-        with st.container(key="avail_grid"):
-            head = st.columns([2.4] + [1] * 8)
-            head[0].markdown('<div class="avail-head" style="text-align:left">Team</div>', unsafe_allow_html=True)
-            for i, lab in enumerate(SLOT_LABELS):
-                head[i + 1].markdown(f'<div class="avail-head">{lab}</div>', unsafe_allow_html=True)
-            for r, team in enumerate(teams):
-                row = st.columns([2.4] + [1] * 8, vertical_alignment="center")
-                row[0].markdown(f'<div class="avail-label">{esc(team)}</div>', unsafe_allow_html=True)
-                for c in range(8):
-                    cur = st.session_state.avail.get(f"{r},{c}", _av_default(r, c))
-                    row[c + 1].button(AV_SYMBOL[cur], key=f"av_{cur}_{r}_{c}", on_click=_cycle, args=(r, c, cur),
-                                      help=["Available", "Preferred", "Unavailable"][cur], disabled=not supported)
-    if not teams:
-        st.info("Add teams in the Teams step to set their availability.")
-
-
 def _preference_row(title: str, desc: str, key: str, kind: str, rng) -> None:
     with st.container(key=f"row_pref_{key}"):
         c = st.columns([4, 1.6, 1], vertical_alignment="center")
@@ -200,7 +165,7 @@ def _preferences() -> None:
 
 
 def _body(step: int) -> None:
-    [_details, _teams, _venues, _dates, _availability, _preferences][step]()
+    [_details, _teams, _venues, _dates, _preferences][step]()
 
 
 def _error(step: int) -> str | None:

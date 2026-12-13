@@ -170,6 +170,6 @@ def render() -> None:
         else:
             st.success("No hard-constraint violations found in this schedule (checked from the rows above).")
         st.caption("Computed from the displayed rows and the current session preferences; these UI checks are "
-                   "not the authoritative backend H1–H6 metrics.")
+                   "not the authoritative backend hard-constraint metrics.")
 
     _nav()

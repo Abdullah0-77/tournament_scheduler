@@ -19,7 +19,7 @@ MATCHES = [
 WORKFLOW = [("Setup", "create"), ("Review", "review"), ("Algorithm", "algorithm"),
             ("Generate", "generate"), ("Results", "results"), ("Finalize", "final")]
 
-CREATE_STEPS = ["Details", "Teams", "Venues", "Dates & slots", "Availability", "Preferences"]
+CREATE_STEPS = ["Details", "Teams", "Venues", "Dates & slots", "Preferences"]
 UPLOAD_STEPS = ["Upload", "Validation", "Preview", "Constraints"]
 
 CREATE_HEADINGS = [
@@ -27,7 +27,6 @@ CREATE_HEADINGS = [
     ("Teams", "Add the participating teams. Sample teams are preloaded; edit or remove them."),
     ("Venues", "Define each venue, its courts and its opening hours."),
     ("Dates and time slots", "Set the tournament window and the daily playing hours."),
-    ("Availability", "Mark when teams are available, preferred or unavailable."),
     ("Scheduling preferences", "Set the rules and priorities the schedule should follow."),
 ]
 UPLOAD_HEADINGS = [

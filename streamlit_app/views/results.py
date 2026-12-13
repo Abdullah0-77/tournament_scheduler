@@ -1,7 +1,12 @@
+import re
+
 import streamlit as st
 
 from backend_bridge import (
     ALGORITHM_LABELS,
+    HARD_CONSTRAINT_LABELS,
+    HARD_STATUS_LABELS,
+    SOFT_COMPONENT_LABELS,
     UNAVAILABLE,
     current_schedule_rows,
     format_metric,
@@ -38,14 +43,25 @@ def _evaluable(rows) -> bool:
     return True
 
 
+_HARD_CODE_RE = re.compile(r"\bH([1-6])\b")
+
+
+def _describe_hard_errors(errors) -> str:
+    """Rewrite the backend's ``H1 has 2 violation(s)`` messages with descriptive labels."""
+    def _replace(match):
+        return HARD_CONSTRAINT_LABELS.get(f"H{match.group(1)}", match.group(0))
+    return "; ".join(_HARD_CODE_RE.sub(_replace, str(error)) for error in errors)
+
+
 def _hard_constraint_rows(hard) -> list[tuple[str, str]]:
     if not isinstance(hard, dict) or not hard:
         return []
-    rows = [("Status", str(hard.get("status") or UNAVAILABLE)),
-            ("Total violations", format_metric(hard.get("H_total")))]
-    for key in ("H1", "H2", "H3", "H4", "H5", "H6"):
-        if key in hard:
-            rows.append((key, format_metric(hard[key])))
+    status = hard.get("status")
+    rows = [("Status", HARD_STATUS_LABELS.get(status, str(status or UNAVAILABLE))),
+            ("Total hard-constraint violations", format_metric(hard.get("H_total")))]
+    for code, label in HARD_CONSTRAINT_LABELS.items():
+        if code in hard:
+            rows.append((label, format_metric(hard[code])))
     if "H6_shortfall_hours" in hard:
         rows.append(("Rest shortfall (h)", format_metric(hard.get("H6_shortfall_hours"))))
     return rows
@@ -69,7 +85,6 @@ def _run_summary(record) -> None:
         st.subheader("Run information")
         key_values([
             ("Algorithm", ALGO_NAMES.get(record.get("algorithm"), record.get("algorithm") or UNAVAILABLE)),
-            ("Run ID", record.get("run_id") or UNAVAILABLE),
             ("Dataset", record.get("dataset_name") or UNAVAILABLE),
             ("Duration", format_seconds(record.get("duration"))),
         ])
@@ -106,7 +121,7 @@ def _schedule_block(name: str, result) -> None:
 
     section_label("Constraint checks")
     st.dataframe(table, hide_index=True, width="stretch")
-    st.caption("Computed from the schedule rows and the rules set during setup. Rules switched off in setup are shown as not enforced. These UI checks use the current session preferences and are not the authoritative backend H1–H6 metrics.")
+    st.caption("Computed from the schedule rows and the rules set during setup. Rules switched off in setup are shown as not enforced. These UI checks use the current session preferences and are not the authoritative backend hard-constraint metrics.")
 
     left, right = st.columns([1.3, 1], gap="large")
     with left:
@@ -131,7 +146,11 @@ def _algorithm_block(name: str, result) -> None:
         components = result.get("soft_components")
         if isinstance(components, dict) and components:
             section_label("Soft components")
-            key_values([(key, format_metric(value)) for key, value in components.items()])
+            key_values([(SOFT_COMPONENT_LABELS.get(key, key), format_metric(value))
+                        for key, value in components.items()])
+            st.caption("Schedule-quality goals (lower is better). Rest fairness: how evenly rest is spread across "
+                       "teams. Slot balance: how evenly each team's matches use the available time slots. "
+                       "Preference satisfaction: how well teams' slot and venue preferences are met.")
         elif components is None:
             st.caption(f"Soft components: {UNAVAILABLE}.")
 
@@ -147,9 +166,10 @@ def _algorithm_block(name: str, result) -> None:
         hard_rows = _hard_constraint_rows(hard)
         if hard_rows:
             key_values(hard_rows)
+            st.caption("Backend hard constraints, shown as the number of violations of each rule (0 = satisfied).")
             errors = hard.get("errors") if isinstance(hard, dict) else None
             if errors:
-                st.caption("; ".join(str(error) for error in errors))
+                st.caption(_describe_hard_errors(errors))
         else:
             st.caption(UNAVAILABLE)
 

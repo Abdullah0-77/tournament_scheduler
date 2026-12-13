@@ -13,7 +13,12 @@ from datetime import date as _Date
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from data_loader import load_dataset
+from data_loader import (
+    DEFAULT_DATASET_DIR,
+    load_dataset,
+    resolve_dataset_folder,
+    resolve_dataset_path,
+)
 from greedy_baseline import generate_greedy_schedule
 from problem_model import build_problem, create_match_dictionary
 from scheduling import fitness as official_fitness
@@ -295,8 +300,8 @@ def generate_mutated_individual(base: List[Dict[str, Any]], problem: Dict[str, A
     return chromosome
 
 
-def _load_reference_schedule(dataset_folder: str) -> Optional[List[Dict[str, Any]]]:
-    path = Path(dataset_folder) / "feasible_schedule.csv"
+def _load_reference_schedule(dataset_folder: str | Path | None) -> Optional[List[Dict[str, Any]]]:
+    path = resolve_dataset_path(dataset_folder) / "feasible_schedule.csv"
     if not path.is_file():
         return None
     try:
@@ -321,7 +326,7 @@ def _load_reference_schedule(dataset_folder: str) -> Optional[List[Dict[str, Any
 
 def initialize_population(problem: Dict[str, Any], instance,
                           config: GAConfig,
-                          dataset_folder: str = "dataset",
+                          dataset_folder: str | Path | None = None,
                           max_matches_per_team_per_day: Optional[int] = None,
                           ) -> List[Individual]:
     """Create the initial population using a hybrid strategy."""
@@ -1126,7 +1131,7 @@ class GAResult:
 
 def run_ga(problem: Dict[str, Any], instance,
            config: GAConfig = GAConfig(),
-           dataset_folder: str = "dataset") -> GAResult:
+           dataset_folder: str | Path | None = None) -> GAResult:
     """Execute the full Genetic Algorithm.
 
     Parameters
@@ -1137,7 +1142,7 @@ def run_ga(problem: Dict[str, Any], instance,
         The official scheduling instance from ``load_instance(folder)``.
     config : GAConfig
         Tuneable hyper-parameters.
-    dataset_folder : str
+    dataset_folder : str | Path | None
         Path to the dataset folder (for loading the reference schedule).
 
     Returns
@@ -1379,6 +1384,7 @@ def save_schedule(schedule: List[Dict[str, Any]],
 def run_experiment(dataset_folder: str, instance_id: str, config: GAConfig,
                    output_dir: str = "outputs") -> Dict[str, Any]:
     """Run a single GA experiment on a dataset."""
+    dataset_folder = resolve_dataset_folder(dataset_folder)
     if config.verbose:
         print(f"\n{'='*60}")
         print(f"[GA EXPERIMENT] Instance: {instance_id}")
@@ -1489,10 +1495,11 @@ def run_all_experiments(output_dir: str = "outputs",
     ]
 
     for bm in benchmarks:
-        if bm["folder"] != "dataset" and not Path(bm["folder"]).is_dir():
+        dataset_path = resolve_dataset_path(bm["folder"])
+        if bm["folder"] != "dataset" and not dataset_path.is_dir():
             print(f"\n[GA] Generating {bm['id']} benchmark dataset...")
             generate_instance(
-                bm["folder"],
+                str(dataset_path),
                 num_teams=bm["num_teams"],
                 num_venues=bm["num_venues"],
                 num_slots=4,
@@ -1504,6 +1511,7 @@ def run_all_experiments(output_dir: str = "outputs",
     official_rows: List[Dict[str, Any]] = []
 
     for bm in benchmarks:
+        dataset_path = resolve_dataset_path(bm["folder"])
         for seed in seeds:
             cfg = GAConfig(
                 population_size=overrides.get("population_size", bm["pop_size"]),
@@ -1516,7 +1524,7 @@ def run_all_experiments(output_dir: str = "outputs",
                 verbose=overrides.get("verbose", True),
             )
 
-            result = run_experiment(bm["folder"], f"{bm['id']}_seed{seed}", cfg, output_dir)
+            result = run_experiment(str(dataset_path), f"{bm['id']}_seed{seed}", cfg, output_dir)
             all_results.append(result)
 
             if "official_row" in result:
@@ -1567,7 +1575,7 @@ def main() -> None:
     print("GENETIC ALGORITHM – TOURNAMENT SCHEDULING")
     print("=" * 60)
 
-    dataset_folder = "dataset"
+    dataset_folder = DEFAULT_DATASET_DIR
 
     print("\n1. Loading dataset...")
     data = load_dataset(dataset_folder)

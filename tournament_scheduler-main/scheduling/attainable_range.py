@@ -11,6 +11,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from data_loader import DEFAULT_DATASET_DIR, resolve_dataset_folder
+
 from .constraints import validate
 from .instance import Instance, load_instance
 from .objectives import evaluate_soft
@@ -288,11 +290,13 @@ def _load_reference(path: Path) -> list[dict[str, Any]]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", default="dataset", help="folder containing tournament inputs")
+    parser.add_argument("--dataset", default=str(DEFAULT_DATASET_DIR),
+                        help="dataset directory; relative paths use the canonical backend root, "
+                             "not the current working directory")
     parser.add_argument("--iterations", type=int, default=DEFAULT_ITERATIONS,
                         help=f"proposal budget per direction and seed (default: {DEFAULT_ITERATIONS})")
     args = parser.parse_args()
-    folder = Path(args.dataset)
+    folder = resolve_dataset_folder(args.dataset)
     instance = load_instance(folder)
     reference_path = folder / "feasible_schedule.csv"
     if not reference_path.is_file():

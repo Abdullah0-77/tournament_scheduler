@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from data_loader import resolve_dataset_path
+
 
 class InstanceDataError(ValueError):
     pass
@@ -209,8 +211,8 @@ def _derive_round_dates(folder: Path, matches: dict[str, Match], config: dict[st
     return {round_id: frozenset(allowed) for round_id, allowed in by_round.items()}
 
 
-def load_instance(folder: str | Path = "dataset") -> Instance:
-    root = Path(folder)
+def load_instance(folder: str | Path | None = None) -> Instance:
+    root = resolve_dataset_path(folder)
     teams_raw = _read_csv(root, "teams", {"team_id", "team_name", "minimum_rest_hours"})
     matches_raw = _read_csv(root, "matches", {"match_id", "team_a", "team_b"})
     venues_raw = _read_csv(root, "venues", {"venue_id", "venue_name"})

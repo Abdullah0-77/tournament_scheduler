@@ -16,12 +16,21 @@ from scheduling.attainable_range import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+BACKEND_ROOT = ROOT / "tournament_scheduler-main"
 
 
 def _benchmark():
-    instance = load_instance(ROOT / "dataset")
-    schedule = _load_reference(ROOT / "dataset" / "feasible_schedule.csv")
+    instance = load_instance(BACKEND_ROOT / "dataset")
+    schedule = _load_reference(BACKEND_ROOT / "dataset" / "feasible_schedule.csv")
     return instance, schedule
+
+
+def test_benchmark_uses_canonical_backend_dataset_from_unrelated_cwd(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    instance, schedule = _benchmark()
+
+    assert len(instance.teams) == 18
+    assert len(schedule) == 153
 
 
 def test_random_move_changes_one_slot_or_venue_and_keeps_dates():

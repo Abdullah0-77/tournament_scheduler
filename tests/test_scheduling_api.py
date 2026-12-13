@@ -20,15 +20,17 @@ from greedy_baseline import generate_greedy_schedule
 from problem_model import build_problem
 
 ROOT = Path(__file__).resolve().parents[1]
+BACKEND_ROOT = ROOT / "tournament_scheduler-main"
+DATASET_DIR = BACKEND_ROOT / "dataset"
 
 
 def benchmark_instance():
-    return load_instance(ROOT / "dataset")
+    return load_instance(DATASET_DIR)
 
 
 def test_legacy_benchmark_config_uses_timezone_free_and_preference_defaults(tmp_path):
     folder = tmp_path / "dataset"
-    shutil.copytree(ROOT / "dataset", folder)
+    shutil.copytree(DATASET_DIR, folder)
     config_path = folder / "config.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     config.pop("timezone", None)
@@ -42,11 +44,20 @@ def test_legacy_benchmark_config_uses_timezone_free_and_preference_defaults(tmp_
 
 
 def reference_schedule():
-    with (ROOT / "dataset" / "feasible_schedule.csv").open(encoding="utf-8-sig", newline="") as stream:
+    with (DATASET_DIR / "feasible_schedule.csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     for row in rows:
         row["round_id"] = row.pop("round")
     return rows
+
+
+def test_benchmark_helpers_use_canonical_backend_dataset_from_unrelated_cwd(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    instance = benchmark_instance()
+    schedule = reference_schedule()
+
+    assert len(instance.teams) == 18
+    assert len(schedule) == 153
 
 
 def tiny_instance(folder: Path, *, slot_specs=None, preference_rows=None, dates=None):
@@ -239,7 +250,7 @@ def test_fixed_round_mismatch_is_invalid_candidate():
 
 def _copy_benchmark_with_round_dates(tmp_path: Path, enabled: bool, *, without_reference: bool = False) -> Path:
     target = tmp_path / "benchmark"
-    shutil.copytree(ROOT / "dataset", target)
+    shutil.copytree(DATASET_DIR, target)
     config_path = target / "config.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     config["round_dates_fixed"] = enabled
@@ -467,7 +478,7 @@ def test_invalid_objective_mode_overrides_are_rejected(tmp_path, options):
 
 
 def test_structural_loader_rejects_duplicate_team_ids(tmp_path):
-    source = ROOT / "dataset"
+    source = DATASET_DIR
     target = tmp_path / "dataset"
     shutil.copytree(source, target)
     rows = list(csv.reader((target / "teams.csv").open(encoding="utf-8-sig", newline="")))
@@ -479,7 +490,7 @@ def test_structural_loader_rejects_duplicate_team_ids(tmp_path):
 
 
 def test_structural_loader_rejects_unknown_match_team(tmp_path):
-    source = ROOT / "dataset"
+    source = DATASET_DIR
     target = tmp_path / "dataset"
     shutil.copytree(source, target)
     path = target / "matches.csv"

@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from backend_bridge import ALGORITHM_LABELS, UNAVAILABLE, format_metric, format_seconds
+from backend_bridge import ALGORITHM_LABELS, HARD_CONSTRAINT_LABELS, UNAVAILABLE, format_metric, format_seconds
 from components.ui import nav_bar, page_header, section_label
 from state import current_results
 from views.settings import ALGO_NAMES
@@ -21,7 +21,7 @@ _CORE_ROWS = (
     ("Feasible", "feasible", _YES, "feasible"),
     ("Fitness", "fitness", _LOWER, "number"),
     ("Soft penalty", "soft_penalty", _LOWER, "number"),
-    ("Hard violations (H_total)", "h_total", _LOWER, "number"),
+    ("Total hard-constraint violations", "h_total", _LOWER, "number"),
 )
 
 
@@ -80,7 +80,7 @@ def _specs(values_per_algorithm: list[dict]) -> list[tuple]:
     specs = list(_CORE_ROWS)
     for key in _HARD_KEYS:
         if any(values.get(key) is not None for values in values_per_algorithm):
-            specs.append((key, key, _LOWER, "number"))
+            specs.append((HARD_CONSTRAINT_LABELS.get(key, key), key, _LOWER, "number"))
     specs.append(("Execution time (s)", "execution_time", _INFO, "number"))
     metric_keys: list[str] = []
     for values in values_per_algorithm:
